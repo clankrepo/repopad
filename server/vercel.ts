@@ -13,6 +13,15 @@ export default async function (req: IncomingMessage, res: ServerResponse) {
     res.writeHead(status, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
     res.end(JSON.stringify(v));
   };
+  // `PREVIEW=1 npm run build:vercel` bakes this in: the design with nothing behind it, and no settings needed
+  if (process.env.PREVIEW === "1") {
+    const path = req.url?.split("?")[0];
+    if (path === "/api/config") {
+      return json(200, { handle: "ClankRepo", avatars: "https://avatars.githubusercontent.com", explorer: "https://basescan.org", preview: true });
+    }
+    if (path === "/api/coins") return json(200, []);
+    return json(404, { error: "Launches aren't open yet." });
+  }
   try {
     app ??= setup(process.env, true);
     if (req.url?.split("?")[0] !== "/api/cron") return await app.handle(req, res);

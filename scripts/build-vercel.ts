@@ -5,6 +5,7 @@ import { build } from "esbuild";
 import { FILES, headers } from "../server/web.ts";
 import { MAX_SECONDS } from "../server/vercel.ts";
 
+const preview = process.env.PREVIEW === "1";
 const root = new URL("../", import.meta.url);
 const out = new URL(".vercel/output/", root);
 rmSync(out, { recursive: true, force: true });
@@ -16,6 +17,7 @@ await build({
   entryPoints: [new URL("server/vercel.ts", root).pathname.replace(/^\/([A-Za-z]:)/, "$1")],
   outfile: new URL("index.mjs", fn).pathname.replace(/^\/([A-Za-z]:)/, "$1"),
   bundle: true, platform: "node", target: "node22", format: "esm", minify: false, legalComments: "none",
+  define: { "process.env.PREVIEW": JSON.stringify(preview ? "1" : "") },
   banner: { js: 'import { createRequire } from "node:module"; const require = createRequire(import.meta.url);' },
 });
 writeFileSync(new URL(".vc-config.json", fn), JSON.stringify({
@@ -27,11 +29,11 @@ for (const [path, [file]] of Object.entries(FILES)) {
 writeFileSync(new URL("config.json", out), JSON.stringify({
   version: 3,
   routes: [
-    { src: "/(.*)", headers: headers("https://avatars.githubusercontent.com", true), continue: true },
+    { src: "/(.*)", headers: { ...headers("https://avatars.githubusercontent.com", true), ...(preview ? { "x-robots-tag": "noindex" } : {}) }, continue: true },
     { src: "/(.*)\\.woff2", headers: { "cache-control": "public, max-age=604800" }, continue: true },
     { handle: "filesystem" },
     { src: "/(api|auth|meta)/(.*)", dest: "/app" },
   ],
-  crons: [{ path: "/api/cron", schedule: "* * * * *" }],
+  crons: preview ? [] : [{ path: "/api/cron", schedule: "* * * * *" }],
 }, null, 2));
-console.log("Built .vercel/output");
+console.log(preview ? "Built a PREVIEW in .vercel/output" : "Built .vercel/output");

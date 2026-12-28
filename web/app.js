@@ -114,6 +114,7 @@ $("ticker").addEventListener("input", (e) => {
 });
 $("composer").addEventListener("submit", async (e) => {
   e.preventDefault();
+  if (!cfg || cfg.preview) return;
   const t = $("ticker").value;
   if (t.length < 2) {
     $("hint").textContent = "Pick a ticker with 2 to 10 letters or numbers.";
@@ -131,7 +132,16 @@ $("composer").addEventListener("submit", async (e) => {
 try {
   cfg = await api("/api/config");
   $("lead").textContent = `@${cfg.handle} launch`;
-  await Promise.all([showCoins(), showMe()]);
+  if (cfg.preview) {
+    $("notice").hidden = false;
+    $("hint").textContent = "This is how a launch will work. Try a ticker.";
+    $("copy").textContent = "Opens soon";
+    $("copy").disabled = true;
+    $("account").replaceChildren(el("p", { class: "quiet" }, "Repo owners will sign in with GitHub here to collect their fees. Sign-in opens with launches."));
+    $("list").replaceChildren(el("p", { class: "quiet" }, "No coins yet. They'll appear here once launches open."));
+  } else {
+    await Promise.all([showCoins(), showMe()]);
+  }
   if (location.hash.length > 1) document.getElementById(location.hash.slice(1))?.scrollIntoView();
 } catch (e) {
   $("list").replaceChildren(el("p", { class: "error" }, e.message));
