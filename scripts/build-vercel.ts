@@ -1,0 +1,37 @@
+// npm run build:vercel: writes .vercel/output (Vercel's Build Output API), for `vercel deploy --prebuilt`.
+// Only the bundle and the static files are uploaded, never the source or .env.
+import { cpSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { build } from "esbuild";
+import { FILES, headers } from "../server/web.ts";
+import { MAX_SECONDS } from "../server/vercel.ts";
+
+const root = new URL("../", import.meta.url);
+const out = new URL(".vercel/output/", root);
+rmSync(out, { recursive: true, force: true });
+const fn = new URL("functions/app.func/", out);
+mkdirSync(fn, { recursive: true });
+mkdirSync(new URL("static/", out), { recursive: true });
+
+await build({
+  entryPoints: [new URL("server/vercel.ts", root).pathname.replace(/^\/([A-Za-z]:)/, "$1")],
+  outfile: new URL("index.mjs", fn).pathname.replace(/^\/([A-Za-z]:)/, "$1"),
+  bundle: true, platform: "node", target: "node22", format: "esm", minify: false, legalComments: "none",
+  banner: { js: 'import { createRequire } from "node:module"; const require = createRequire(import.meta.url);' },
+});
+writeFileSync(new URL(".vc-config.json", fn), JSON.stringify({
+  runtime: "nodejs22.x", handler: "index.mjs", launcherType: "Nodejs", shouldAddHelpers: false, maxDuration: MAX_SECONDS,
+}));
+for (const [path, [file]] of Object.entries(FILES)) {
+  cpSync(new URL(file, root), new URL(`static${path === "/" ? "/index.html" : path}`, out));
+}
+writeFileSync(new URL("config.json", out), JSON.stringify({
+  version: 3,
+  routes: [
+    { src: "/(.*)", headers: headers("https://avatars.githubusercontent.com", true), continue: true },
+    { src: "/(.*)\\.woff2", headers: { "cache-control": "public, max-age=604800" }, continue: true },
+    { handle: "filesystem" },
+    { src: "/(api|auth|meta)/(.*)", dest: "/app" },
+  ],
+  crons: [{ path: "/api/cron", schedule: "* * * * *" }],
+}, null, 2));
+console.log("Built .vercel/output");

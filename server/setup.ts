@@ -1,0 +1,43 @@
+// Builds the bot and the site from environment variables.
+import { isAddress, isHex } from "viem";
+import { Bot } from "./bot.ts";
+import { Chain } from "./chain.ts";
+import { GitHub } from "./github.ts";
+import { brief } from "./log.ts";
+import { FileStore, RedisStore, type Store } from "./store.ts";
+import { handler } from "./web.ts";
+
+export function setup(env: NodeJS.ProcessEnv, serverless: boolean) {
+  const need = (k: string) => {
+    const v = env[k]?.trim();
+    if (!v) throw new Error(`Set ${k}`);
+    return v;
+  };
+  const pad = need("PAD_ADDRESS");
+  const key = need("BOT_PRIVATE_KEY");
+  const secret = need("SESSION_SECRET");
+  if (!isAddress(pad)) throw new Error("PAD_ADDRESS isn't an address");
+  if (!isHex(key) || key.length !== 66) throw new Error("BOT_PRIVATE_KEY isn't a private key");
+  if (secret.length < 32) throw new Error("SESSION_SECRET needs at least 32 characters");
+
+  const redis = env.REDIS_REST_URL?.trim();
+  if (serverless && !redis) throw new Error("Set REDIS_REST_URL: a file can't be shared between serverless runs");
+  const store: Store = redis ? new RedisStore(redis, need("REDIS_REST_TOKEN")) : new FileStore(env.STATE_FILE ?? "data/bot.json");
+
+  const site = need("SITE_URL").replace(/\/$/, "");
+  const handle = need("BOT_HANDLE");
+  const api = env.GITHUB_API ?? "https://api.github.com";
+  const chain = new Chain(need("BASE_RPC_URL"), pad, key, store);
+  const bot = new Bot(new GitHub(api, need("GITHUB_BOT_TOKEN")), chain, store, {
+    handle, site, testRepo: env.TEST_REPO?.trim() || undefined, log: (s) => console.log("bot:", s),
+  });
+  const site_ = handler(chain, store, {
+    site, handle, secret,
+    avatars: env.AVATARS ?? "https://avatars.githubusercontent.com", explorer: "https://basescan.org",
+    oauth: {
+      clientId: need("GITHUB_CLIENT_ID"), clientSecret: need("GITHUB_CLIENT_SECRET"),
+      web: env.GITHUB_WEB ?? "https://github.com", api,
+    },
+  });
+  return { bot, handle: site_, brief };
+}

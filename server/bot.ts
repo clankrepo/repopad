@@ -1,8 +1,7 @@
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { dirname } from "node:path";
 import { parseCommand } from "./command.ts";
 import { GitHubError, type Comment, type GitHub, type Mention } from "./github.ts";
 import { brief } from "./log.ts";
+import type { Store } from "./store.ts";
 import { judge, MAX_LAUNCHES_PER_ACCOUNT_PER_DAY } from "./rules.ts";
 
 export type Launcher = {
@@ -15,64 +14,76 @@ type State = { threads: (Mention & { failingSince?: number })[]; done: number[];
 const MAX_TRIES = 5;
 const MAX_AGE = 7 * 86_400_000;
 const GIVE_UP = 86_400_000;
+const LOCK_MS = 6 * 60_000; // longer than one run can last
 
 export class Bot {
   private gh: GitHub;
   private chain: Launcher;
   private o: {
-    handle: string; site: string; stateFile: string; log?: (s: string) => void;
+    handle: string; site: string; log?: (s: string) => void;
     /** Test mode: act only in this repo ("owner/name"), and mark every reply as a test. */
     testRepo?: string;
   };
-  private state: State;
+  private store: Store;
+  private state: State = { threads: [], done: [], tries: {} };
+  private deadline = Infinity;
 
-  constructor(gh: GitHub, chain: Launcher, o: Bot["o"]) {
+  constructor(gh: GitHub, chain: Launcher, store: Store, o: Bot["o"]) {
     this.gh = gh;
     this.chain = chain;
+    this.store = store;
     this.o = o;
-    try {
-      this.state = JSON.parse(readFileSync(o.stateFile, "utf8"));
-    } catch (e) {
-      if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
-      this.state = { threads: [], done: [], tries: {} };
-    }
   }
 
   private save() {
     this.state.done = this.state.done.slice(-5_000);
-    mkdirSync(dirname(this.o.stateFile), { recursive: true });
-    writeFileSync(this.o.stateFile + ".tmp", JSON.stringify(this.state));
-    renameSync(this.o.stateFile + ".tmp", this.o.stateFile);
+    return this.store.write("bot", JSON.stringify(this.state));
+  }
+
+  /** Returns false if another run is still busy. No new work starts after `deadline`. */
+  async tick(deadline = Infinity): Promise<boolean> {
+    const release = await this.store.lock("bot", LOCK_MS, 0);
+    if (!release) return false;
+    try {
+      this.deadline = deadline;
+      const saved = await this.store.read("bot");
+      this.state = saved ? JSON.parse(saved) : { threads: [], done: [], tries: {} };
+      await this.pass();
+    } finally {
+      await release();
+    }
+    return true;
   }
 
   /**
    * One pass. Threads are saved, then marked read, and only then are their comments listed, so a comment that lands
    * in between makes the thread unread again instead of slipping through.
    */
-  async tick() {
+  private async pass() {
     for (const m of await this.gh.mentions()) {
       if (this.o.testRepo && m.repo.toLowerCase() !== this.o.testRepo.toLowerCase()) continue;
       if (!this.state.threads.some((t) => t.repo === m.repo && t.issue === m.issue)) this.state.threads.push(m);
-      this.save();
+      await this.save();
       await this.gh.markRead(m.threadId);
     }
     for (const m of [...this.state.threads]) {
+      if (Date.now() > this.deadline) return;
       try {
-        if (await this.thread(m)) this.drop(m);
+        if (await this.thread(m)) await this.drop(m);
       } catch (e) {
         this.o.log?.(`${m.repo}#${m.issue}: ${brief(e)}`);
         // a deleted or blocked thread must not be retried forever
         const gone = e instanceof GitHubError && [404, 410, 451].includes(e.status);
         m.failingSince ??= Date.now();
-        if (gone || Date.now() - m.failingSince > GIVE_UP) this.drop(m);
-        this.save();
+        if (gone || Date.now() - m.failingSince > GIVE_UP) await this.drop(m);
+        else await this.save();
       }
     }
   }
 
   private drop(m: Mention) {
     this.state.threads = this.state.threads.filter((t) => t !== m);
-    this.save();
+    return this.save();
   }
 
   private async thread(m: Mention): Promise<boolean> {
@@ -83,6 +94,7 @@ export class Bot {
     for (const c of said) {
       if (this.state.done.includes(c.id) || !parseCommand(c.body ?? "", this.o.handle)) continue;
       if (Date.now() - Date.parse(c.created_at) > MAX_AGE) continue;
+      if (Date.now() > this.deadline) return false;
       try {
         await this.handle(m, c);
         this.state.done.push(c.id);
@@ -97,7 +109,7 @@ export class Bot {
           await this.say(m.repo, m.issue, "I couldn't launch this coin right now. Please try again later.").catch(() => {});
         }
       }
-      this.save();
+      await this.save();
     }
     return settled;
   }

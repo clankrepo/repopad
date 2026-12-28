@@ -65,7 +65,28 @@ different machine from the bot, so that breaking into one doesn't silence the ot
 3. Run `npm run telegram-setup` again to get a test message.
 4. Set `PAD_ADDRESS`, `START_BLOCK` (the deployment block) and `BASE_RPC_URL`, then run `npm run watch`.
 
-## Settings for a real run (`npm start`)
+## Hosting
 
-`PAD_ADDRESS BOT_PRIVATE_KEY BASE_RPC_URL SITE_URL SESSION_SECRET BOT_HANDLE GITHUB_BOT_TOKEN GITHUB_CLIENT_ID GITHUB_CLIENT_SECRET`,
-optionally `PORT HOST POLL_MS STATE_FILE`. Run one instance only: it holds the bot's queue and state file.
+The bot and the site run either as one long-running server (`npm start`) or on Vercel. Both use the same settings:
+
+| Setting | What it is |
+|---|---|
+| `SITE_URL` | Public address, such as `https://example.com`. It must match exactly, or sign-in and collecting are refused |
+| `PAD_ADDRESS`, `BASE_RPC_URL` | The deployed contract, and a Base RPC |
+| `BOT_PRIVATE_KEY` | The bot wallet. Never the admin wallet |
+| `BOT_HANDLE`, `GITHUB_BOT_TOKEN` | The bot's GitHub name, and a classic token with `notifications` and `public_repo` |
+| `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | GitHub OAuth app, with callback `SITE_URL/auth/callback` |
+| `SESSION_SECRET` | 32 or more random characters |
+| `REDIS_REST_URL`, `REDIS_REST_TOKEN` | Upstash Redis. Required on Vercel, optional for `npm start` |
+| `CRON_SECRET` | 32 or more random characters. Vercel only |
+| `TEST_REPO` | Optional: act in this one repo only, and mark replies as tests |
+
+`npm start` also takes `PORT`, `HOST`, `POLL_MS` and `STATE_FILE`. Without Redis, run one copy only.
+
+### Vercel
+
+    npm run test:vercel               # builds .vercel/output and tests that exact bundle
+    vercel deploy --prebuilt --prod   # uploads the bundle only, not the source or .env
+
+Vercel calls `/api/cron` once a minute, which needs a paid plan. Locks in Redis keep runs from overlapping and keep the
+bot and the site from using the wallet at the same moment. Run the Telegram alerts somewhere else.

@@ -11,6 +11,7 @@ import { GitHub, GitHubError } from "../server/github.ts";
 import { brief } from "../server/log.ts";
 import { mineSalt } from "../server/mine.ts";
 import { open, seal } from "../server/session.ts";
+import { FileStore } from "../server/store.ts";
 
 const B = "clankrepo";
 const p = (s: string) => parseCommand(s, B);
@@ -66,7 +67,7 @@ const chain: Launcher = {
     return launched.get(i.repoId)!;
   },
 };
-const newBot = () => new Bot(new GitHub(gh.url, "bot-token"), chain, { handle: B, site: "http://site", stateFile });
+const newBot = () => new Bot(new GitHub(gh.url, "bot-token"), chain, new FileStore(stateFile), { handle: B, site: "http://site" });
 before(async () => { gh = await new FakeGitHub().listen(); });
 after(() => gh.close());
 beforeEach(() => {
@@ -170,7 +171,7 @@ test("test mode acts in one repo only and marks its replies", async () => {
   gh.say("ada/other", 1, ada, cmd);
   gh.say("ada/db", 1, ada, cmd);
   gh.say("ada/db", 1, ada, cmd);
-  const bot = new Bot(new GitHub(gh.url, "bot-token"), chain, { handle: B, site: "http://site", stateFile, testRepo: "Ada/DB" });
+  const bot = new Bot(new GitHub(gh.url, "bot-token"), chain, new FileStore(stateFile), { handle: B, site: "http://site", testRepo: "Ada/DB" });
   await bot.tick();
   assert.equal(calls.length, 1);
   assert.equal(gh.replies("ada/other").length, 0);

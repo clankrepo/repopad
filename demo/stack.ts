@@ -2,6 +2,7 @@
 // compiled contracts/out (forge build).
 import { spawn } from "node:child_process";
 import { mkdtempSync, readFileSync } from "node:fs";
+import { createServer as createSite, type Server } from "node:http";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -11,7 +12,8 @@ import { base } from "viem/chains";
 import { Bot } from "../server/bot.ts";
 import { Chain } from "../server/chain.ts";
 import { GitHub } from "../server/github.ts";
-import { web } from "../server/web.ts";
+import { FileStore } from "../server/store.ts";
+import { handler } from "../server/web.ts";
 import { FakeGitHub } from "./fake-github.ts";
 
 const FACTORY = "0x572e88D3cD7f23E4241EB6ceDD96667271bF09A0";
@@ -41,7 +43,7 @@ export async function startStack(o: {
   const pub = createPublicClient({ chain: base, transport, pollingInterval: 200 });
   const test = createTestClient({ chain: base, mode: "anvil", transport }).extend(publicActions);
   const gh = new FakeGitHub();
-  let server: ReturnType<typeof web> | undefined;
+  let server: Server | undefined;
   const stop = () => { server?.closeAllConnections(); server?.close(); gh.close(); anvil.kill(); };
   try {
     for (let n = 0; ; n++) {
@@ -68,15 +70,16 @@ export async function startStack(o: {
     await gh.listen();
     const port = o.port ?? (await freePort());
     const site = `http://localhost:${port}`;
-    const chain = new Chain(rpc, pad, botWallet.key);
-    const bot = new Bot(o.live?.github ?? new GitHub(gh.url, "bot-token"), chain, {
-      handle: o.live?.handle ?? gh.bot.login, testRepo: o.live?.repo, site, stateFile: join(mkdtempSync(join(tmpdir(), "clank-repo-")), "bot.json"), log: o.log,
+    const store = new FileStore(join(mkdtempSync(join(tmpdir(), "clank-repo-")), "bot.json"));
+    const chain = new Chain(rpc, pad, botWallet.key, store);
+    const bot = new Bot(o.live?.github ?? new GitHub(gh.url, "bot-token"), chain, store, {
+      handle: o.live?.handle ?? gh.bot.login, testRepo: o.live?.repo, site, log: o.log,
     });
-    server = web(chain, {
+    server = createSite(handler(chain, store, {
       site, handle: o.live?.handle ?? gh.bot.login, secret: generatePrivateKey(),
       avatars: o.live ? "https://avatars.githubusercontent.com" : gh.url, explorer: "https://basescan.org",
       oauth: { clientId: "demo", clientSecret: "demo-secret", web: gh.url, api: gh.url },
-    });
+    }));
     await new Promise<void>((done, fail) => server!.once("error", fail).listen(port, done));
 
     /** Real swaps through the coin's live Clanker v5 pool, past the anti-snipe window. */
@@ -101,7 +104,7 @@ export async function startStack(o: {
       await test.increaseTime({ seconds });
       await test.mine({ blocks: 1 });
     };
-    return { gh, chain, bot, site, pad, pub, trade, skip, stop };
+    return { gh, chain, bot, site, pad, pub, rpc, botKey: botWallet.key, trade, skip, stop };
   } catch (e) {
     stop();
     throw e;

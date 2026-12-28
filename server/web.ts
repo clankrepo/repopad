@@ -1,10 +1,11 @@
 import { createHash, randomBytes } from "node:crypto";
 import { readFile } from "node:fs/promises";
-import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import type { IncomingMessage, ServerResponse } from "node:http";
 import { getAddress, isAddress } from "viem";
 import type { Chain } from "./chain.ts";
 import { brief } from "./log.ts";
 import { open, seal } from "./session.ts";
+import type { Store } from "./store.ts";
 
 export type WebConfig = {
   site: string; handle: string; secret: string; avatars: string; explorer: string;
@@ -12,8 +13,10 @@ export type WebConfig = {
 };
 type User = { id: number; login: string };
 
+/** Public data: a CDN may answer for 10 seconds, so traffic doesn't turn into RPC calls. */
+const SHARED = "public, max-age=0, s-maxage=10";
 const ROOT = new URL("../", import.meta.url);
-const FILES: Record<string, [string, string]> = {
+export const FILES: Record<string, [string, string]> = {
   "/": ["web/index.html", "text/html; charset=utf-8"],
   "/app.js": ["web/app.js", "text/javascript; charset=utf-8"],
   "/styles.css": ["web/styles.css", "text/css; charset=utf-8"],
@@ -21,12 +24,20 @@ const FILES: Record<string, [string, string]> = {
   "/display.woff2": ["node_modules/@fontsource-variable/bricolage-grotesque/files/bricolage-grotesque-latin-wght-normal.woff2", "font/woff2"],
   "/mono.woff2": ["node_modules/@fontsource-variable/jetbrains-mono/files/jetbrains-mono-latin-wght-normal.woff2", "font/woff2"],
 };
+export const headers = (avatars: string, secure: boolean): Record<string, string> => ({
+  "content-security-policy":
+    `default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; connect-src 'self'; ` +
+    `img-src 'self' ${new URL(avatars).origin}; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
+  "x-content-type-options": "nosniff",
+  "referrer-policy": "same-origin",
+  ...(secure ? { "strict-transport-security": "max-age=31536000" } : {}),
+});
 class Refuse extends Error {
   status: number;
   constructor(status: number, message: string) { super(message); this.status = status; }
 }
 
-export function web(chain: Chain, cfg: WebConfig) {
+export function handler(chain: Chain, store: Store, cfg: WebConfig) {
   const secure = cfg.site.startsWith("https:");
   const prefix = secure ? "__Host-" : "";
   const cookie = (name: string, value: string, maxAge: number) =>
@@ -37,17 +48,11 @@ export function web(chain: Chain, cfg: WebConfig) {
       return [c.slice(0, i), c.slice(i + 1)];
     }));
   const user = (req: IncomingMessage) => open<User>(cfg.secret, "session", cookies(req)[prefix + "session"]);
-  const lastAction = new Map<string, number>();
-  const csp =
-    `default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; connect-src 'self'; ` +
-    `img-src 'self' ${new URL(cfg.avatars).origin}; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`;
+  const always = headers(cfg.avatars, secure);
 
   /** The bot pays the gas, so each account can only ask it for one transaction a minute. */
-  function throttle(key: string) {
-    const now = Date.now();
-    for (const [k, t] of lastAction) if (now - t > 60_000) lastAction.delete(k);
-    if (lastAction.has(key)) throw new Refuse(429, "Please wait a minute and try again.");
-    lastAction.set(key, now);
+  async function throttle(key: string) {
+    if (!(await store.once(`asked:${key}`, 60_000))) throw new Refuse(429, "Please wait a minute and try again.");
   }
 
   async function body(req: IncomingMessage): Promise<Record<string, unknown>> {
@@ -88,8 +93,8 @@ export function web(chain: Chain, cfg: WebConfig) {
   }
 
   async function route(req: IncomingMessage, res: ServerResponse, url: URL) {
-    const json = (v: unknown, status = 200) => {
-      res.writeHead(status, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
+    const json = (v: unknown, cache = "no-store") => {
+      res.writeHead(200, { "content-type": "application/json; charset=utf-8", "cache-control": cache });
       res.end(JSON.stringify(v));
     };
     const redirect = (to: string, set: string[]) => {
@@ -105,7 +110,7 @@ export function web(chain: Chain, cfg: WebConfig) {
       return res.end(data);
     }
     if (at === "GET /api/config") return json({ handle: cfg.handle, avatars: cfg.avatars, explorer: cfg.explorer });
-    if (at === "GET /api/coins") return json(await chain.coins());
+    if (at === "GET /api/coins") return json(await chain.coins(), SHARED);
 
     const meta = /^GET \/meta\/(\d{1,15})$/.exec(at);
     if (meta) {
@@ -115,7 +120,7 @@ export function web(chain: Chain, cfg: WebConfig) {
         name: c.name, symbol: c.symbol, image: `${cfg.avatars}/u/${c.accountId}`,
         description: `The coin of github.com/${c.repo}, launched by the repo's owner.`,
         external_link: `https://github.com/${c.repo}`,
-      });
+      }, SHARED);
     }
 
     if (at === "GET /auth/login") {
@@ -165,14 +170,14 @@ export function web(chain: Chain, cfg: WebConfig) {
         }
         const taken = [chain.pad, ...mine.map((c) => c.token)].map((x) => x.toLowerCase());
         if (taken.includes(to.toLowerCase())) throw new Refuse(400, "That's a coin's address, not a wallet.");
-        throttle(`payout:${u.id}`);
+        await throttle(`payout:${u.id}`);
         await chain.requestPayout(u.id, getAddress(to));
       } else {
         const coin = mine.find((c) => c.repoId === b.repoId);
         if (!coin) throw new Refuse(400, "That coin isn't yours.");
         if (!(await chain.payoutOf(u.id)).current) throw new Refuse(400, "Your wallet address isn't active yet.");
         if (coin.feesWei === "0") throw new Refuse(400, "There's nothing to collect yet.");
-        throttle(`collect:${u.id}:${coin.repoId}`);
+        await throttle(`collect:${u.id}:${coin.repoId}`);
         await chain.pay(coin.repoId);
       }
       return json({ payout: await chain.payoutOf(u.id) });
@@ -180,11 +185,8 @@ export function web(chain: Chain, cfg: WebConfig) {
     throw new Refuse(404, "Not found.");
   }
 
-  return createServer(async (req, res) => {
-    res.setHeader("content-security-policy", csp);
-    res.setHeader("x-content-type-options", "nosniff");
-    res.setHeader("referrer-policy", "same-origin");
-    if (secure) res.setHeader("strict-transport-security", "max-age=31536000");
+  return async (req: IncomingMessage, res: ServerResponse) => {
+    for (const [k, v] of Object.entries(always)) res.setHeader(k, v);
     try {
       await route(req, res, new URL(req.url ?? "/", cfg.site));
     } catch (e) {
@@ -194,5 +196,5 @@ export function web(chain: Chain, cfg: WebConfig) {
       res.writeHead(known ? e.status : 500, { "content-type": "application/json; charset=utf-8" });
       res.end(JSON.stringify({ error: known ? e.message : "Something went wrong. Please try again." }));
     }
-  });
+  };
 }

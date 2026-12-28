@@ -6,6 +6,7 @@ import { privateKeyToAccount } from "viem/accounts";
 import { base } from "viem/chains";
 import { factoryAbi, padAbi } from "./abi.ts";
 import { mineSalt } from "./mine.ts";
+import type { Store } from "./store.ts";
 
 export type Coin = {
   repoId: string; accountId: string; repo: string; token: Address; launchedAt: number;
@@ -18,21 +19,28 @@ const orNull = (a: Address) => (a === ZERO ? null : a);
 
 export class Chain {
   readonly pad: Address;
+  private store: Store;
   private client;
   private wallet;
   private cache: { at: number; coins: Promise<Coin[]> } | null = null;
   private queue: Promise<unknown> = Promise.resolve();
 
-  constructor(rpc: string, pad: Address, botKey: Hex) {
+  constructor(rpc: string, pad: Address, botKey: Hex, store: Store) {
     this.pad = pad;
+    this.store = store;
     const transport = http(rpc, { timeout: 30_000 });
     this.client = createPublicClient({ chain: base, transport, pollingInterval: 1_000 });
     this.wallet = createWalletClient({ chain: base, transport, account: privateKeyToAccount(botKey) });
   }
 
-  /** One transaction at a time, so nonces never collide. */
+  /** One transaction at a time, here and on every other machine, so nonces never collide. */
   private inTurn<T>(job: () => Promise<T>): Promise<T> {
-    const run = this.queue.then(job, job);
+    const locked = async () => {
+      const release = await this.store.lock("wallet", 180_000, 60_000);
+      if (!release) throw new Error("the wallet is busy");
+      try { return await job(); } finally { await release(); }
+    };
+    const run = this.queue.then(locked, locked);
     this.queue = run.catch(() => {});
     return run;
   }

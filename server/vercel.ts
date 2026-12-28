@@ -1,0 +1,30 @@
+// The same app as one Vercel function. Vercel calls /api/cron every minute with CRON_SECRET.
+import { createHash, timingSafeEqual } from "node:crypto";
+import type { IncomingMessage, ServerResponse } from "node:http";
+import { brief } from "./log.ts";
+import { setup } from "./setup.ts";
+
+export const MAX_SECONDS = 300;
+let app: ReturnType<typeof setup> | undefined;
+const sha = (s: string) => createHash("sha256").update(s).digest();
+
+export default async function (req: IncomingMessage, res: ServerResponse) {
+  const json = (status: number, v: object) => {
+    res.writeHead(status, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
+    res.end(JSON.stringify(v));
+  };
+  try {
+    app ??= setup(process.env, true);
+    if (req.url?.split("?")[0] !== "/api/cron") return await app.handle(req, res);
+    const secret = process.env.CRON_SECRET?.trim();
+    if (!secret || secret.length < 32 || !timingSafeEqual(sha(req.headers.authorization ?? ""), sha(`Bearer ${secret}`))) {
+      return json(401, { error: "Not allowed." });
+    }
+    // leave time to finish a launch that has already started
+    const ran = await app.bot.tick(Date.now() + (MAX_SECONDS - 150) * 1000);
+    json(200, { ran });
+  } catch (e) {
+    console.error(brief(e));
+    if (!res.headersSent) json(500, { error: "Something went wrong. Please try again." });
+  }
+}
