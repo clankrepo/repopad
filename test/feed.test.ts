@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { Feed } from "../server/feed.ts";
 import { GitHubError } from "../server/github.ts";
+import { Logos } from "../server/logo.ts";
 import { samples } from "../server/sample.ts";
 import { FileStore } from "../server/store.ts";
 
@@ -30,7 +31,7 @@ async function setup(t: TestContext, n: number, dex: RequestListener) {
   };
   const coins = Array.from({ length: n }, (_, i) => coin(i + 1));
   const store = new FileStore(join(mkdtempSync(join(tmpdir(), "rc-feed-")), "s.json"));
-  const feed = new Feed({ coins: async () => coins } as any, gh as any, store, `http://127.0.0.1:${(server.address() as AddressInfo).port}`);
+  const feed = new Feed({ coins: async () => coins } as any, gh as any, store, new Logos(store), `http://127.0.0.1:${(server.address() as AddressInfo).port}`);
   return { feed, gh, asked };
 }
 

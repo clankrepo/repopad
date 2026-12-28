@@ -8,6 +8,7 @@ import { FakeGitHub } from "../demo/fake-github.ts";
 import { Bot, type Launcher } from "../server/bot.ts";
 import { parseCommand } from "../server/command.ts";
 import { GitHub, GitHubError } from "../server/github.ts";
+import { identify, Logos } from "../server/logo.ts";
 import { brief } from "../server/log.ts";
 import { mineSalt } from "../server/mine.ts";
 import { open, seal } from "../server/session.ts";
@@ -32,6 +33,43 @@ test("ignores talk about the command", () => {
 test("refuses bad tickers and names", () => {
   for (const s of ["", "A", "TOOLONGTICKER", "FÄST", "USDC", "$eth", "OK [x](http://evil)", "OK @someone", `OK ${"a".repeat(33)}`]) {
     assert.equal(p(`@clankrepo launch ${s}`)?.kind, "invalid", s);
+  }
+});
+const ASSET = "8c8ce705-e76c-4fd7-a082-3a2c3ab163cf", AT = `https://github.com/user-attachments/assets/${ASSET}`;
+test("reads an attached picture, wherever GitHub puts it", () => {
+  const want = { kind: "launch", symbol: "TOAD", image: ASSET };
+  for (const s of [
+    `TOAD![image](${AT})`, `TOAD ![image](${AT})`, `TOAD\n\n![my toad (1)](${AT} "x")`, `TOAD\r\n<img width="4" alt="Image" src="${AT}" />`,
+    `TOAD ![a](https://evil.example/x.png) ![b](${AT})`,
+  ]) assert.deepEqual(p(`@clankrepo launch ${s}`), want, s);
+  assert.deepEqual(p(`@clankrepo launch TOAD The Toad ![image](${AT})`), { ...want, name: "The Toad" });
+  assert.deepEqual(p(`![image](${AT})\n@clankrepo launch TOAD`), { kind: "launch", symbol: "TOAD" }, "a picture before the command isn't the logo");
+  for (const u of ["https://evil.example/a.png", `${AT}/../x`, `https://github.com.evil.example/user-attachments/assets/${ASSET}`, `http://127.0.0.1/user-attachments/assets/${ASSET}`]) {
+    assert.equal(p(`@clankrepo launch TOAD ![i](${u})`)?.kind, "invalid", u);
+  }
+});
+test("hostile text is read quickly", () => {
+  const t = Date.now();
+  for (const x of ["![", "<img ", "![a](", "<img src=", "![a](b(", "<img src="]) p(`@clankrepo launch TOAD ${x.repeat(65_000 / x.length)}`);
+  p(`@clankrepo launch TOAD <img ${" ".repeat(65_000)}`); p(`@clankrepo launch TOAD <img ${" src=".repeat(13_000)}>`);
+  assert.ok(Date.now() - t < 1500, `${Date.now() - t} ms`);
+});
+const png = (w: number, h: number) => {
+  const b = Buffer.alloc(64);
+  b.writeUInt32BE(0x89504e47, 0); b.writeUInt32BE(0x0d0a1a0a, 4); b.write("IHDR", 12); b.writeUInt32BE(w, 16); b.writeUInt32BE(h, 20);
+  return b;
+};
+test("pictures are recognised by their bytes", () => {
+  assert.deepEqual(identify(png(300, 200)), { type: "image/png", width: 300, height: 200 });
+  const gif = Buffer.alloc(40); gif.write("GIF89a"); gif.writeUInt16LE(7, 6); gif.writeUInt16LE(9, 8);
+  assert.deepEqual(identify(gif), { type: "image/gif", width: 7, height: 9 });
+  const jpg = Buffer.alloc(60); // a comment segment, then the frame header
+  jpg.set([0xff, 0xd8, 0xff, 0xfe, 0, 10], 0); jpg.set([0xff, 0xc2, 0, 17, 8, 1, 0, 2, 0], 14);
+  assert.deepEqual(identify(jpg), { type: "image/jpeg", width: 512, height: 256 });
+  const webp = Buffer.alloc(40); webp.write("RIFF"); webp.write("WEBPVP8X", 8); webp.writeUIntLE(99, 24, 3); webp.writeUIntLE(49, 27, 3);
+  assert.deepEqual(identify(webp), { type: "image/webp", width: 100, height: 50 });
+  for (const bad of ["<svg xmlns='http://www.w3.org/2000/svg'><script/></svg>", "<!doctype html><script>alert(1)</script>....", "", "\xff\xd8".padEnd(80, "\xff"), "\xff\xd8\xff\xe0".padEnd(80, "\0")]) {
+    assert.equal(identify(Buffer.from(bad, "latin1")), null);
   }
 });
 test("sessions can't be forged, changed or outlived", () => {
@@ -68,7 +106,8 @@ const chain: Launcher = {
     return launched.get(i.repoId)!;
   },
 };
-const newBot = () => new Bot(new GitHub(gh.url, "bot-token"), chain, new FileStore(stateFile), { handle: B, site: "http://site" });
+const logos = () => new Logos(new FileStore(stateFile), { web: gh.url });
+const newBot = () => new Bot(new GitHub(gh.url, "bot-token"), chain, new FileStore(stateFile), logos(), { handle: B, site: "http://site" });
 before(async () => { gh = await new FakeGitHub().listen(); });
 after(() => gh.close());
 beforeEach(() => {
@@ -173,7 +212,7 @@ test("test mode acts in one repo only and marks its replies", async () => {
   gh.say("ada/other", 1, ada, cmd);
   gh.say("ada/db", 1, ada, cmd);
   gh.say("ada/db", 1, ada, cmd);
-  const bot = new Bot(new GitHub(gh.url, "bot-token"), chain, new FileStore(stateFile), { handle: B, site: "http://site", testRepo: "Ada/DB" });
+  const bot = new Bot(new GitHub(gh.url, "bot-token"), chain, new FileStore(stateFile), logos(), { handle: B, site: "http://site", testRepo: "Ada/DB" });
   await bot.tick();
   assert.equal(calls.length, 1);
   assert.equal(gh.replies("ada/other").length, 0);
@@ -188,6 +227,40 @@ test("one account can't use up everyone's launches", async () => {
   await newBot().tick();
   assert.equal(calls.length, 3);
   assert.match(gh.replies("ada/r4")[0]!, /3 coins a day/);
+});
+test("the attached picture is copied and becomes the logo", async () => {
+  gh.addRepo(ada, "db", 1); gh.assets.set(ASSET, png(64, 64));
+  gh.say("ada/db", 1, ada, `${cmd}![image](${AT})`);
+  await newBot().tick();
+  gh.assets.clear();
+  assert.equal(calls.length, 1);
+  assert.deepEqual([...(await logos().ids())], ["1"]);
+  assert.deepEqual(await logos().get("1"), { type: "image/png", bytes: png(64, 64) });
+  const hidden = new Logos(new FileStore(stateFile), { hidden: "5, 1" });
+  assert.equal(await hidden.get("1"), null);
+  assert.equal((await hidden.ids()).size, 0);
+});
+test("a picture that can't be used stops the launch and says why", async () => {
+  const bad: [Buffer | null, RegExp][] = [
+    [null, /couldn't open/], [Buffer.from("<svg><script>alert(1)</script></svg>".repeat(3)), /PNG, JPG/],
+    [Buffer.concat([png(9, 9), Buffer.alloc(2_000_000)]), /under 2 MB/], [png(50_000, 50_000), /4096/],
+  ];
+  for (const [i, [file, why]] of bad.entries()) {
+    gh.assets.clear(); if (file) gh.assets.set(ASSET, file);
+    gh.addRepo(ada, `p${i}`, 50 + i); gh.say(`ada/p${i}`, 1, ada, `${cmd} ![image](${AT})`);
+    await newBot().tick();
+    assert.match(gh.replies(`ada/p${i}`).join(), why);
+  }
+  assert.equal(calls.length, 0);
+  assert.equal((await logos().ids()).size, 0);
+});
+test("a failed launch's picture isn't left on a later one without a picture", async () => {
+  gh.addRepo(ada, "db", 1); gh.assets.set(ASSET, png(64, 64));
+  await logos().set(1, ASSET);
+  gh.say("ada/db", 1, ada, cmd);
+  await newBot().tick();
+  assert.equal(calls.length, 1);
+  assert.equal(await logos().get("1"), null);
 });
 test("a full day gets a clear answer, and a new command works the next day", async () => {
   gh.addRepo(ada, "db", 1);

@@ -30,6 +30,6 @@ export function samples(now = Date.now()): FeedItem[] {
     repoId: String(i + 1), accountId: String(i + 1), repo: `example/${repo}`, name: repo, symbol, feesWei: "0", capEth: 0,
     token: "0x0000000000000000000000000000000000000000", launchedAt: Math.floor(now / 1000) - (i * i * 9 + i * 5 + 1) * 3600,
     facts: { at: now, fullName: `example/${repo}`, description, language, stars, pushedAt: new Date(now - (i + 1) * 5_400_000).toISOString(), weeks: year(shape, i + 3) },
-    market: { usd, change24h, volume24h },
+    market: { usd, change24h, volume24h }, logo: false,
   }));
 }

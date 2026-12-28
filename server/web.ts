@@ -6,6 +6,7 @@ import type { Chain } from "./chain.ts";
 import type { Feed } from "./feed.ts";
 import { brief } from "./log.ts";
 import { open, seal } from "./session.ts";
+import type { Logos } from "./logo.ts";
 import type { Store } from "./store.ts";
 
 export type WebConfig = {
@@ -38,7 +39,7 @@ class Refuse extends Error {
   constructor(status: number, message: string) { super(message); this.status = status; }
 }
 
-export function handler(chain: Chain, feed: Feed, store: Store, cfg: WebConfig) {
+export function handler(chain: Chain, feed: Feed, store: Store, logos: Logos, cfg: WebConfig) {
   const secure = cfg.site.startsWith("https:");
   const prefix = secure ? "__Host-" : "";
   const cookie = (name: string, value: string, maxAge: number) =>
@@ -118,10 +119,20 @@ export function handler(chain: Chain, feed: Feed, store: Store, cfg: WebConfig) 
       const c = (await chain.coins()).find((x) => x.repoId === meta[1]);
       if (!c) throw new Refuse(404, "No coin for this repo.");
       return json({
-        name: c.name, symbol: c.symbol, image: `${cfg.avatars}/u/${c.accountId}`,
+        name: c.name, symbol: c.symbol, image: (await logos.ids()).has(c.repoId) ? `${cfg.site}/logo/${c.repoId}` : `${cfg.avatars}/u/${c.accountId}`,
         description: `The coin of github.com/${c.repo}, launched by the repo's owner.`,
         external_link: `https://github.com/${c.repo}`,
       }, SHARED);
+    }
+
+    const logo = /^GET \/logo\/(\d{1,15})$/.exec(at);
+    if (logo) {
+      // only for launched coins, so nobody can use the site to host pictures
+      const known = (await chain.coins()).some((x) => x.repoId === logo[1]);
+      const pic = known ? await logos.get(logo[1]!) : null;
+      if (!pic) throw new Refuse(404, "No logo for this coin.");
+      res.writeHead(200, { "content-type": pic.type, "cache-control": "public, max-age=3600, s-maxage=86400" });
+      return res.end(pic.bytes);
     }
 
     if (at === "GET /auth/login") {
@@ -150,8 +161,8 @@ export function handler(chain: Chain, feed: Feed, store: Store, cfg: WebConfig) 
     if (at === "GET /api/me") {
       const u = user(req);
       if (!u?.id) return json(null);
-      const [coins, payout] = await Promise.all([chain.coins(), chain.payoutOf(u.id)]);
-      return json({ login: u.login, id: u.id, payout, coins: coins.filter((c) => c.accountId === String(u.id)) });
+      const [coins, payout, pics] = await Promise.all([chain.coins(), chain.payoutOf(u.id), logos.ids()]);
+      return json({ login: u.login, id: u.id, payout, coins: coins.filter((c) => c.accountId === String(u.id)).map((c) => ({ ...c, logo: pics.has(c.repoId) })) });
     }
     if (at === "POST /api/logout") {
       await body(req);
@@ -194,7 +205,7 @@ export function handler(chain: Chain, feed: Feed, store: Store, cfg: WebConfig) 
       const known = e instanceof Refuse;
       if (!known) console.error(req.method, req.url?.split("?")[0], brief(e));
       if (res.headersSent) return res.end();
-      res.writeHead(known ? e.status : 500, { "content-type": "application/json; charset=utf-8" });
+      res.writeHead(known ? e.status : 500, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
       res.end(JSON.stringify({ error: known ? e.message : "Something went wrong. Please try again." }));
     }
   };

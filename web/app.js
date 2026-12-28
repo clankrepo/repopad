@@ -69,7 +69,7 @@ function ridge(c) {
   return svg("svg", { class: "ridge", viewBox: `0 0 ${W} ${H}`, preserveAspectRatio: "none", role: "img", "aria-label": `${total} commits in the last year, ${month(c)} in the last four weeks` },
     svg("path", { class: "back", d: area }), svg("path", { class: "fill", d: area }), svg("path", { class: "edge", d: line }));
 }
-/** The owner's GitHub picture, or a drawn mark when there isn't one. */
+/** The coin's logo or the owner's GitHub picture, or a drawn mark when there isn't one. */
 function face(c) {
   const mark = () => {
     let h = 2166136261;
@@ -82,7 +82,7 @@ function face(c) {
     return g;
   };
   if (cfg.preview) return mark();
-  const img = el("img", { class: "face", src: `${cfg.avatars}/u/${c.accountId}?s=160`, alt: "", loading: "lazy", width: 48, height: 48 });
+  const img = el("img", { class: "face", src: c.logo ? `/logo/${c.repoId}` : `${cfg.avatars}/u/${c.accountId}?s=160`, alt: "", loading: "lazy", width: 48, height: 48 });
   img.addEventListener("error", () => img.replaceWith(mark()), { once: true });
   return img;
 }

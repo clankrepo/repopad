@@ -2,6 +2,7 @@
 // straight from the pool). GitHub is only asked by `refresh`, on the bot's schedule, so visitors can't use up its limit.
 import type { Chain, Coin } from "./chain.ts";
 import { GitHubError, type GitHub } from "./github.ts";
+import type { Logos } from "./logo.ts";
 import { brief } from "./log.ts";
 import type { Store } from "./store.ts";
 
@@ -14,7 +15,7 @@ export type RepoFacts = {
   weeks?: number[];
 };
 export type Market = { usd: number | null; change24h: number | null; volume24h: number | null };
-export type FeedItem = Coin & { facts: RepoFacts | null; market: Market | null };
+export type FeedItem = Coin & { facts: RepoFacts | null; market: Market | null; logo: boolean };
 
 const STALE = 30 * 60_000;
 const PER_RUN = 40; // two GitHub calls each
@@ -24,11 +25,12 @@ export class Feed {
   private chain: Chain;
   private gh: GitHub;
   private store: Store;
+  private logos: Logos;
   private dex: string;
   private cache: { at: number; items: Promise<FeedItem[]> } | null = null;
 
-  constructor(chain: Chain, gh: GitHub, store: Store, dex = "https://api.dexscreener.com") {
-    this.chain = chain; this.gh = gh; this.store = store; this.dex = dex;
+  constructor(chain: Chain, gh: GitHub, store: Store, logos: Logos, dex = "https://api.dexscreener.com") {
+    this.chain = chain; this.gh = gh; this.store = store; this.logos = logos; this.dex = dex;
   }
 
   private async saved(): Promise<Record<string, RepoFacts>> {
@@ -77,9 +79,9 @@ export class Feed {
   }
 
   private async build(): Promise<FeedItem[]> {
-    const [coins, facts] = await Promise.all([this.chain.coins(), this.saved()]);
+    const [coins, facts, logos] = await Promise.all([this.chain.coins(), this.saved(), this.logos.ids()]);
     const markets = await this.markets(coins.slice(0, 300).map((c) => c.token));
-    return coins.map((c) => ({ ...c, facts: facts[c.repoId] ?? null, market: markets.get(c.token.toLowerCase()) ?? null }));
+    return coins.map((c) => ({ ...c, facts: facts[c.repoId] ?? null, market: markets.get(c.token.toLowerCase()) ?? null, logo: logos.has(c.repoId) }));
   }
 
   /** The feed still works without prices, so a DexScreener problem is never an error for visitors. */

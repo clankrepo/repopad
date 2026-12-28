@@ -7,7 +7,7 @@ A repo owner posts one GitHub comment, and the bot launches the repo's coin on C
 
 No wallet is needed to launch. Fees wait on-chain under the owner's GitHub account until they sign in and add an address.
 
-**Status:** prototype. The bot has been tested with real GitHub issues and comments, but coins have only launched on a local copy of Base. Not deployed, and not independently audited.
+**Status:** live on Base at https://www.clankrepo.xyz since 2026-12-28. Not independently audited.
 
 ## Run it
 
@@ -35,6 +35,7 @@ Coins still launch only on the local fork, the bot acts in one repo, and its rep
 - Public, original, non-empty repos at least 30 days old, owned by a person. Organization repos aren't supported yet.
 - The command can be a comment or an issue's own text, written by the repo's owner. Edited text is refused, because anyone with write access can edit it.
 - One coin per repo, keyed by GitHub's permanent repo id. The name and ticker can't be changed.
+- A picture attached after the command (PNG, JPG, GIF or WebP, up to 2 MB and 4096 pixels a side) becomes the logo. The bot stores a copy. Without one, the owner's GitHub picture is used.
 - 2% trade fee. After Clanker's cut: 70% repo owner, 20% holders with at least 0.1% of supply, 10% treasury.
 - Fees belong to the account that owned the repo at launch, even if the repo is transferred later.
 
@@ -79,6 +80,7 @@ The bot and the site run either as one long-running server (`npm start`) or on V
 | `SESSION_SECRET` | 32 or more random characters |
 | `REDIS_REST_URL`, `REDIS_REST_TOKEN` | Upstash Redis. Vercel's Upstash integration sets `KV_REST_API_URL` and `KV_REST_API_TOKEN` instead, which work too. Required on Vercel, optional for `npm start` |
 | `CRON_SECRET` | 32 or more random characters. Vercel only |
+| `HIDDEN_LOGOS` | Optional: repo ids, separated by commas, whose logo must not be shown. Redeploy after changing it |
 | `TEST_REPO` | Optional: act in this one repo only, and mark replies as tests |
 
 `npm start` also takes `PORT`, `HOST`, `POLL_MS` and `STATE_FILE`. Without Redis, run one copy only.

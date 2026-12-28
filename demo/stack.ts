@@ -13,6 +13,7 @@ import { Bot } from "../server/bot.ts";
 import { Chain } from "../server/chain.ts";
 import { Feed } from "../server/feed.ts";
 import { GitHub } from "../server/github.ts";
+import { Logos } from "../server/logo.ts";
 import { FileStore } from "../server/store.ts";
 import { handler } from "../server/web.ts";
 import { FakeGitHub } from "./fake-github.ts";
@@ -74,11 +75,12 @@ export async function startStack(o: {
     const store = new FileStore(join(mkdtempSync(join(tmpdir(), "clank-repo-")), "bot.json"));
     const chain = new Chain(rpc, pad, botWallet.key, store);
     const github = o.live?.github ?? new GitHub(gh.url, "bot-token");
-    const feed = new Feed(chain, github, store);
-    const bot = new Bot(github, chain, store, {
+    const logos = new Logos(store, o.live ? {} : { web: gh.url });
+    const feed = new Feed(chain, github, store, logos);
+    const bot = new Bot(github, chain, store, logos, {
       handle: o.live?.handle ?? gh.bot.login, testRepo: o.live?.repo, site, log: o.log,
     });
-    server = createSite(handler(chain, feed, store, {
+    server = createSite(handler(chain, feed, store, logos, {
       site, handle: o.live?.handle ?? gh.bot.login, secret: generatePrivateKey(),
       avatars: o.live ? "https://avatars.githubusercontent.com" : gh.url, explorer: "https://basescan.org",
       oauth: { clientId: "demo", clientSecret: "demo-secret", web: gh.url, api: gh.url },

@@ -1,5 +1,6 @@
 import { parseCommand } from "./command.ts";
 import { GitHubError, type Comment, type GitHub, type Mention } from "./github.ts";
+import { BadLogo, type Logos } from "./logo.ts";
 import { brief } from "./log.ts";
 import type { Store } from "./store.ts";
 import { judge, MAX_LAUNCHES_PER_ACCOUNT_PER_DAY } from "./rules.ts";
@@ -26,13 +27,15 @@ export class Bot {
     testRepo?: string;
   };
   private store: Store;
+  private logos: Logos;
   private state: State = { threads: [], done: [], tries: {} };
   private deadline = Infinity;
 
-  constructor(gh: GitHub, chain: Launcher, store: Store, o: Bot["o"]) {
+  constructor(gh: GitHub, chain: Launcher, store: Store, logos: Logos, o: Bot["o"]) {
     this.gh = gh;
     this.chain = chain;
     this.store = store;
+    this.logos = logos;
     this.o = o;
   }
 
@@ -147,6 +150,14 @@ export class Bot {
       return;
     }
     const name = cmd.name ?? repo.name.slice(0, 32);
+    // before the launch, so the logo is there when wallets and explorers first look the coin up
+    try {
+      await this.logos.set(repo.id, cmd.image);
+    } catch (e) {
+      if (!(e instanceof BadLogo)) throw e;
+      await say(e.message);
+      return;
+    }
     const token = await this.chain.launch({
       repoId: repo.id, accountId: repo.owner.id, repo: repo.full_name, name, symbol: cmd.symbol,
       contractURI: `${this.o.site}/meta/${repo.id}`,

@@ -32,7 +32,7 @@ writeFileSync(new URL("config.json", out), JSON.stringify({
     { src: "/(.*)", headers: { ...headers("https://avatars.githubusercontent.com", true), ...(preview ? { "x-robots-tag": "noindex" } : {}) }, continue: true },
     { src: "/(.*)\\.woff2", headers: { "cache-control": "public, max-age=604800" }, continue: true },
     { handle: "filesystem" },
-    { src: "/(api|auth|meta)/(.*)", dest: "/app" },
+    { src: "/(api|auth|meta|logo)/(.*)", dest: "/app" },
   ],
   crons: preview ? [] : [{ path: "/api/cron", schedule: "* * * * *" }],
 }, null, 2));

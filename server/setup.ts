@@ -4,6 +4,7 @@ import { Bot } from "./bot.ts";
 import { Chain } from "./chain.ts";
 import { Feed } from "./feed.ts";
 import { GitHub } from "./github.ts";
+import { Logos } from "./logo.ts";
 import { brief } from "./log.ts";
 import { FileStore, RedisStore, type Store } from "./store.ts";
 import { handler } from "./web.ts";
@@ -32,16 +33,18 @@ export function setup(env: NodeJS.ProcessEnv, serverless: boolean) {
   const api = env.GITHUB_API ?? "https://api.github.com";
   const chain = new Chain(need("BASE_RPC_URL"), pad, key, store);
   const gh = new GitHub(api, need("GITHUB_BOT_TOKEN"));
-  const feed = new Feed(chain, gh, store, env.DEX_API);
-  const bot = new Bot(gh, chain, store, {
+  const web = env.GITHUB_WEB ?? "https://github.com";
+  const logos = new Logos(store, { web, hidden: env.HIDDEN_LOGOS });
+  const feed = new Feed(chain, gh, store, logos, env.DEX_API);
+  const bot = new Bot(gh, chain, store, logos, {
     handle, site, testRepo: env.TEST_REPO?.trim() || undefined, log: (s) => console.log("bot:", s),
   });
-  const site_ = handler(chain, feed, store, {
+  const site_ = handler(chain, feed, store, logos, {
     site, handle, secret,
     avatars: env.AVATARS ?? "https://avatars.githubusercontent.com", explorer: "https://basescan.org",
     oauth: {
       clientId: need("GITHUB_CLIENT_ID"), clientSecret: need("GITHUB_CLIENT_SECRET"),
-      web: env.GITHUB_WEB ?? "https://github.com", api,
+      web, api,
     },
   });
   return { bot, feed, handle: site_, brief };

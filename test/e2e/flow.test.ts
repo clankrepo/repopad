@@ -34,8 +34,13 @@ const me = async (cookie: string) => (await (await fetch(`${s.site}/api/me`, { h
 test("comment, launch, trade, sign in, wait, collect", { timeout: 150_000 }, async () => {
   s.gh.addRepo(ada, "fastdb", 73);
   s.gh.say("demo-ada/fastdb", 1, ada, `@${s.gh.bot.login} launch FASTDB`);
+  const asset = "8c8ce705-e76c-4fd7-a082-3a2c3ab163cf";
+  const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
+  s.gh.assets.set(asset, png);
+  s.gh.addRepo(ada, "toad", 75);
+  s.gh.say("demo-ada/toad", 1, ada, `@${s.gh.bot.login} launch TOAD![image](https://github.com/user-attachments/assets/${asset})`);
   await s.bot.tick();
-  const [coin] = await s.chain.coins();
+  const coin = (await s.chain.coins()).find((c) => c.repoId === "73")!;
   assert.ok(coin, s.gh.replies("demo-ada/fastdb").join());
   assert.equal(coin.symbol, "FASTDB");
   assert.match(coin.token, /cccc$/i);
@@ -43,6 +48,17 @@ test("comment, launch, trade, sign in, wait, collect", { timeout: 150_000 }, asy
 
   const meta = (await (await fetch(`${s.site}/meta/73`)).json()) as any;
   assert.equal(meta.external_link, "https://github.com/demo-ada/fastdb");
+
+  assert.match(meta.image, /\/u\/501$/);
+  const toad = (await (await fetch(`${s.site}/meta/75`)).json()) as any;
+  assert.equal(toad.image, `${s.site}/logo/75`);
+  const logo = await fetch(toad.image);
+  assert.equal(logo.headers.get("content-type"), "image/png");
+  assert.equal(logo.headers.get("x-content-type-options"), "nosniff");
+  assert.deepEqual(Buffer.from(await logo.arrayBuffer()), png);
+  for (const id of ["73", "999"]) assert.equal((await fetch(`${s.site}/logo/${id}`)).status, 404);
+  const listed = (await (await fetch(`${s.site}/api/coins`)).json()) as any[];
+  assert.deepEqual(listed.map((c) => [c.symbol, c.logo]), [["TOAD", true], ["FASTDB", false]]);
 
   await s.skip(3600);
   await s.trade(coin.token, "1", 1);
@@ -73,7 +89,7 @@ test("comment, launch, trade, sign in, wait, collect", { timeout: 150_000 }, asy
   await new Promise((r) => setTimeout(r, 10_500)); // the site's coin cache
   const mine = await me(cookie);
   assert.equal(mine.payout.current, wallet);
-  const owed = BigInt(mine.coins[0].feesWei);
+  const owed = BigInt(mine.coins.find((c: any) => c.repoId === "73").feesWei);
   assert.ok(owed > 0n);
   assert.equal((await post("/api/collect", other, { repoId: "73" })).status, 400);
   const paid = await post("/api/collect", cookie, { repoId: "73" });

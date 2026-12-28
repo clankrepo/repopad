@@ -13,6 +13,8 @@ export class FakeGitHub {
   threads: Thread[] = [];
   openings = new Map<string, Comment>();
   editedNodes = new Set<string>();
+  /** Pictures attached to comments, by id. */
+  assets = new Map<string, Buffer>();
   weeks = new Map<string, number[]>();
   /** Who is signed in to the pretend github.com. */
   signedIn: User | null = null;
@@ -55,6 +57,12 @@ export class FakeGitHub {
         return send(200, { access_token: t });
       }
       if (at === "GET /user") return this.tokens.has(token) ? send(200, this.tokens.get(token)) : send(401, {});
+      const asset = /^GET \/user-attachments\/assets\/(.+)$/.exec(at);
+      if (asset) {
+        const b = this.assets.get(asset[1]!);
+        res.writeHead(b ? 200 : 404, { "content-type": "text/html" });
+        return res.end(b);
+      }
       const avatar = /^GET \/u\/(\d+)$/.exec(at);
       if (avatar) {
         const hue = (Number(avatar[1]) * 47) % 360;
