@@ -1,0 +1,25 @@
+{
+  "name": "clank-repo",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=24" },
+  "scripts": {
+    "start": "node server/main.ts",
+    "watch": "node --env-file-if-exists=.env server/watch.ts",
+    "telegram-setup": "node --env-file=.env scripts/telegram-setup.ts",
+    "abi": "node scripts/abi.ts",
+    "demo": "node demo/run.ts",
+    "live-test": "node --env-file=.env demo/live-test.ts",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "node --test \"test/*.test.ts\"",
+    "test:e2e": "node --test test/e2e/flow.test.ts"
+  },
+  "dependencies": {
+    "@fontsource-variable/bricolage-grotesque": "^5.2.0",
+    "@fontsource-variable/jetbrains-mono": "^5.2.0",
+    "@noble/hashes": "1.8.0",
+    "viem": "2.58.13"
+  },
+  "devDependencies": { "@types/node": "^24.0.0", "typescript": "5.9.3" },
+  "overrides": { "ws": "8.23.1" }
+}

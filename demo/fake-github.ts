@@ -1,0 +1,153 @@
+// A local stand-in for github.com and api.github.com, for the demo and tests. Nothing here touches the real GitHub.
+import { createHash, randomUUID } from "node:crypto";
+import { createServer, type Server } from "node:http";
+import type { Comment, Repo } from "../server/github.ts";
+
+type User = { id: number; login: string; type: string };
+type Thread = { id: string; repo: string; issue: number; last_read_at: string | null; unread: boolean };
+
+export class FakeGitHub {
+  bot: User = { id: 9001, login: "ClankRepo", type: "User" };
+  repos = new Map<string, Repo>();
+  comments: (Comment & { repo: string; issue: number })[] = [];
+  threads: Thread[] = [];
+  openings = new Map<string, Comment>();
+  editedNodes = new Set<string>();
+  /** Who is signed in to the pretend github.com. */
+  signedIn: User | null = null;
+  failReplies = 0;
+  private codes = new Map<string, { user: User; challenge: string }>();
+  private tokens = new Map<string, User>();
+  private ids = 1000;
+  private server: Server;
+  url = "";
+
+  constructor() {
+    this.server = createServer(async (req, res) => {
+      let raw = "";
+      for await (const c of req) raw += c;
+      const url = new URL(req.url!, "http://x");
+      const send = (status: number, v?: unknown, headers = {}) => {
+        res.writeHead(status, { "content-type": "application/json", ...headers });
+        res.end(v === undefined ? "" : JSON.stringify(v));
+      };
+      const at = `${req.method} ${url.pathname}`;
+      const token = (req.headers.authorization ?? "").replace("Bearer ", "");
+
+      if (at === "GET /login/oauth/authorize") {
+        if (!this.signedIn) return send(401);
+        const code = randomUUID();
+        this.codes.set(code, { user: this.signedIn, challenge: url.searchParams.get("code_challenge")! });
+        const back = new URL(url.searchParams.get("redirect_uri")!);
+        back.searchParams.set("code", code);
+        back.searchParams.set("state", url.searchParams.get("state")!);
+        return send(302, undefined, { location: back.href });
+      }
+      if (at === "POST /login/oauth/access_token") {
+        const b = JSON.parse(raw);
+        const c = this.codes.get(b.code);
+        this.codes.delete(b.code);
+        const ok = c && createHash("sha256").update(b.code_verifier).digest("base64url") === c.challenge && b.client_secret === "demo-secret";
+        if (!ok) return send(200, { error: "bad_verification_code" });
+        const t = randomUUID();
+        this.tokens.set(t, c.user);
+        return send(200, { access_token: t });
+      }
+      if (at === "GET /user") return this.tokens.has(token) ? send(200, this.tokens.get(token)) : send(401, {});
+      const avatar = /^GET \/u\/(\d+)$/.exec(at);
+      if (avatar) {
+        const hue = (Number(avatar[1]) * 47) % 360;
+        res.writeHead(200, { "content-type": "image/svg+xml" });
+        return res.end(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 8"><rect width="8" height="8" fill="hsl(${hue} 70% 82%)"/><path d="M2 2h1v1h2V2h1v3H5v1H3V5H2z" fill="hsl(${hue} 60% 32%)"/></svg>`);
+      }
+
+      if (token !== "bot-token") return send(401, {});
+      if (at === "GET /notifications") {
+        return send(200, url.searchParams.get("page") !== "1" ? [] : this.threads.filter((t) => t.unread).map((t) => ({
+          id: t.id, reason: "mention", last_read_at: t.last_read_at,
+          subject: { url: `${this.url}/repos/${t.repo}/issues/${t.issue}`, type: "Issue" },
+          repository: { full_name: t.repo, private: this.repos.get(t.repo)!.private },
+        })));
+      }
+      let m = /^PATCH \/notifications\/threads\/(.+)$/.exec(at);
+      if (m) {
+        const t = this.threads.find((x) => x.id === m![1])!;
+        t.unread = false;
+        t.last_read_at = new Date().toISOString();
+        return send(205);
+      }
+      m = /^(GET|POST) \/repos\/([^/]+\/[^/]+)\/issues\/(\d+)\/comments$/.exec(at);
+      if (m) {
+        const [, method, repo, issue] = m;
+        if (method === "POST") {
+          if (this.failReplies > 0) { this.failReplies--; return send(502, {}); }
+          return send(201, this.add(repo!, Number(issue), this.bot, JSON.parse(raw).body));
+        }
+        const since = Date.parse(url.searchParams.get("since") ?? "1970-01-01");
+        return send(200, url.searchParams.get("page") !== "1" ? [] : this.comments.filter((c) => c.repo === repo && c.issue === Number(issue) && Date.parse(c.updated_at) >= since));
+      }
+      m = /^GET \/repos\/([^/]+\/[^/]+)\/issues\/(\d+)$/.exec(at);
+      if (m) return send(200, this.opening(m[1]!, Number(m[2])));
+      if (at === "POST /graphql") {
+        const { id } = JSON.parse(raw).variables;
+        const known = [...this.comments, ...this.openings.values()].some((x) => x.node_id === id) || id === "I1";
+        return send(200, { data: { node: known ? { lastEditedAt: this.editedNodes.has(id) ? new Date().toISOString() : null } : null } });
+      }
+      m = /^GET \/repos\/([^/]+\/[^/]+)\/issues\/comments\/(\d+)$/.exec(at);
+      if (m) {
+        const c = this.comments.find((x) => x.id === Number(m![2]));
+        return c ? send(200, c) : send(404, {});
+      }
+      m = /^GET \/repos\/([^/]+\/[^/]+)$/.exec(at);
+      if (m) return this.repos.has(m[1]!) ? send(200, this.repos.get(m[1]!)) : send(404, {});
+      send(404, {});
+    });
+  }
+
+  async listen(port = 0) {
+    await new Promise<void>((r) => this.server.listen(port, "127.0.0.1", r));
+    this.url = `http://127.0.0.1:${(this.server.address() as { port: number }).port}`;
+    return this;
+  }
+  close = () => { this.server.closeAllConnections(); this.server.close(); };
+
+  addRepo(owner: User, name: string, id: number, over: Partial<Repo> = {}) {
+    const r: Repo = {
+      id, name, full_name: `${owner.login}/${name}`, private: false, fork: false, archived: false, size: 120,
+      created_at: "2024-03-01T00:00:00Z", owner, ...over,
+    };
+    this.repos.set(r.full_name, r);
+    return r;
+  }
+  private add(repo: string, issue: number, user: User, body: string, over: Partial<Comment> = {}) {
+    const now = new Date().toISOString().replace(/\.\d+Z/, "Z");
+    const id = ++this.ids;
+    const c = { id, node_id: `C${id}`, repo, issue, body, user, created_at: now, updated_at: now, performed_via_github_app: null, ...over };
+    this.comments.push(c);
+    return c;
+  }
+  private opening(repo: string, issue: number): Comment {
+    const old = "2024-04-01T00:00:00Z";
+    return this.openings.get(`${repo}#${issue}`) ??
+      { id: 1, node_id: "I1", body: null as unknown as string, user: this.repos.get(repo)!.owner, created_at: old, updated_at: old };
+  }
+  /** Someone opens an issue with this text. */
+  open(repo: string, issue: number, user: User, body: string, over: Partial<Comment> = {}) {
+    const now = new Date().toISOString().replace(/\.\d+Z/, "Z");
+    const id = ++this.ids;
+    this.openings.set(`${repo}#${issue}`, { id, node_id: `I${id}`, body, user, created_at: now, updated_at: now, ...over });
+    this.threads.push({ id: String(this.threads.length + 1), repo, issue, last_read_at: null, unread: true });
+    return this.openings.get(`${repo}#${issue}`)!;
+  }
+  /** Someone comments. A mention of the bot makes the thread unread, as on GitHub. */
+  say(repo: string, issue: number, user: User, body: string, over: Partial<Comment> = {}) {
+    const c = this.add(repo, issue, user, body, over);
+    if (body.toLowerCase().includes("@" + this.bot.login.toLowerCase())) {
+      const t = this.threads.find((x) => x.repo === repo && x.issue === issue);
+      if (t) t.unread = true;
+      else this.threads.push({ id: String(this.threads.length + 1), repo, issue, last_read_at: null, unread: true });
+    }
+    return c;
+  }
+  replies = (repo: string, issue = 1) => this.comments.filter((c) => c.repo === repo && c.issue === issue && c.user === this.bot).map((c) => c.body);
+}

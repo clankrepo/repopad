@@ -1,0 +1,116 @@
+// The few GitHub REST calls the bot and the claim page need.
+
+export type Repo = {
+  id: number;
+  name: string;
+  full_name: string;
+  private: boolean;
+  fork: boolean;
+  archived: boolean;
+  disabled?: boolean;
+  size: number;
+  created_at: string;
+  owner: { id: number; login: string; type: string };
+};
+export type Comment = {
+  id: number;
+  body: string;
+  node_id: string;
+  created_at: string;
+  updated_at: string;
+  /** Only set by `comment` and `opening`. */
+  edited?: boolean;
+  user: { id: number; login: string; type: string } | null;
+  performed_via_github_app?: unknown;
+};
+export type Mention = { threadId: string; repo: string; issue: number; since: string | null };
+type Notification = {
+  id: string;
+  reason: string;
+  last_read_at: string | null;
+  subject: { url: string | null; type: string };
+  repository: { full_name: string; private: boolean };
+};
+
+const REPO = /^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/;
+
+export class GitHubError extends Error {
+  status: number;
+  constructor(status: number, message: string) { super(message); this.status = status; }
+}
+
+export class GitHub {
+  private api: string;
+  private token: string;
+  constructor(api: string, token: string) {
+    this.api = api.replace(/\/$/, "");
+    this.token = token;
+  }
+
+  protected async call<T>(method: string, path: string, body?: unknown): Promise<T> {
+    const r = await fetch(this.api + path, {
+      method,
+      headers: {
+        accept: "application/vnd.github+json",
+        authorization: `Bearer ${this.token}`,
+        "user-agent": "clank-repo",
+        "x-github-api-version": "2022-11-28",
+        ...(body ? { "content-type": "application/json" } : {}),
+      },
+      body: body ? JSON.stringify(body) : undefined,
+      signal: AbortSignal.timeout(15_000),
+    });
+    if (!r.ok) throw new GitHubError(r.status, `GitHub ${method} ${path.split("?")[0]} answered ${r.status}`);
+    const text = await r.text();
+    return (text ? JSON.parse(text) : undefined) as T;
+  }
+
+  protected async all<T>(path: string): Promise<T[]> {
+    const out: T[] = [];
+    for (let page = 1; page <= 10; page++) {
+      const part = await this.call<T[]>("GET", `${path}${path.includes("?") ? "&" : "?"}per_page=50&page=${page}`);
+      out.push(...part);
+      if (part.length < 50) break;
+    }
+    return out;
+  }
+
+  /** Unread threads in public repos where someone mentioned the bot. */
+  async mentions(): Promise<Mention[]> {
+    const list = await this.all<Notification>("/notifications?participating=true");
+    return list.flatMap((n) => {
+      const issue = /\/(?:issues|pulls)\/(\d+)$/.exec(n.subject.url ?? "")?.[1];
+      if (n.reason !== "mention" || n.repository.private || !issue || !REPO.test(n.repository.full_name)) return [];
+      return [{ threadId: n.id, repo: n.repository.full_name, issue: Number(issue), since: n.last_read_at }];
+    });
+  }
+
+  comments(repo: string, issue: number, since: string | null) {
+    return this.all<Comment>(`/repos/${repo}/issues/${issue}/comments${since ? `?since=${encodeURIComponent(since)}` : ""}`);
+  }
+  /**
+   * When GitHub last saw the text edited. REST's `updated_at` can't answer that: it has one-second steps, so a quick
+   * edit is invisible, and on issues it moves with every reply. Always asked after the text is read, so an edit in
+   * between is caught.
+   */
+  private async withEdits(c: Comment): Promise<Comment> {
+    const g = await this.call<{ data?: { node?: { lastEditedAt?: string | null } } }>("POST", "/graphql", {
+      query: "query($id:ID!){node(id:$id){... on IssueComment{lastEditedAt} ... on Issue{lastEditedAt} ... on PullRequest{lastEditedAt}}}",
+      variables: { id: c.node_id },
+    });
+    const edited = g.data?.node?.lastEditedAt;
+    if (edited === undefined) throw new Error("GitHub didn't say whether the text was edited");
+    return { ...c, body: c.body ?? "", edited: edited !== null };
+  }
+  comment = async (repo: string, id: number) =>
+    this.withEdits(await this.call<Comment>("GET", `/repos/${repo}/issues/comments/${id}`));
+  /** An issue's (or pull request's) own text, shaped like a comment with a negative id. */
+  async opening(repo: string, issue: number): Promise<Comment> {
+    const i = await this.withEdits(await this.call<Comment>("GET", `/repos/${repo}/issues/${issue}`));
+    return { ...i, id: -i.id };
+  }
+  repo = (repo: string) => this.call<Repo>("GET", `/repos/${repo}`);
+  reply = (repo: string, issue: number, body: string) =>
+    this.call<Comment>("POST", `/repos/${repo}/issues/${issue}/comments`, { body });
+  markRead = (threadId: string) => this.call<void>("PATCH", `/notifications/threads/${encodeURIComponent(threadId)}`);
+}

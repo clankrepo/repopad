@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ClankRepo: launch your repo's coin with one comment</title>
+<meta name="description" content="Repo owners launch a Clanker v5 coin on Base by posting one GitHub comment. No wallet needed.">
+<link rel="icon" href="/icon.svg">
+<link rel="preload" href="/display.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/styles.css">
+<script type="module" src="/app.js"></script>
+</head>
+<body>
+<header class="bar">
+  <a class="brand" href="#"><img src="/icon.svg" alt="" width="28" height="28">ClankRepo</a>
+  <nav><a href="#coins">Coins</a><a href="#claim">Collect fees</a></nav>
+</header>
+<main>
+  <section class="hero" id="home">
+    <h1>Your repo's coin is one comment away.</h1>
+    <form class="composer" id="composer">
+      <label class="sr" for="ticker">Ticker</label>
+      <div class="line"><span id="lead">@bot launch</span><input id="ticker" value="FASTDB" maxlength="10" autocomplete="off" autocapitalize="characters" spellcheck="false"></div>
+      <div class="under">
+        <p id="hint">Post it as an issue or a comment on a public repo you own.</p>
+        <button type="submit" id="copy">Copy comment</button>
+      </div>
+    </form>
+    <dl class="facts">
+      <div><dt>70%</dt><dd>of fees go to you</dd></div>
+      <div><dt>20%</dt><dd>go to top holders</dd></div>
+      <div><dt>10%</dt><dd>go to ClankRepo</dd></div>
+      <p>Every trade has a 2% fee. Clanker takes its cut first, and this is how the rest is split. Top holders are wallets with at least 0.1% of the supply. We pay the launch gas, so you don't need a wallet until you collect.</p>
+    </dl>
+  </section>
+
+  <section id="coins">
+    <h2>Coins</h2>
+    <div id="list" aria-live="polite"><p class="quiet">Loading coins…</p></div>
+  </section>
+
+  <section id="claim">
+    <h2>Collect your fees</h2>
+    <div id="account" aria-live="polite"><p class="quiet">Checking your account…</p></div>
+  </section>
+</main>
+<footer>
+  <p>Only a repo's owner can launch its coin, and each repo gets one. Coins can lose all their value, and owning one doesn't give you a share of the project.</p>
+  <p>Not affiliated with GitHub or Clanker.</p>
+</footer>
+</body>
+</html>

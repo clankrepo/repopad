@@ -1,0 +1,198 @@
+import { createHash, randomBytes } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import { getAddress, isAddress } from "viem";
+import type { Chain } from "./chain.ts";
+import { brief } from "./log.ts";
+import { open, seal } from "./session.ts";
+
+export type WebConfig = {
+  site: string; handle: string; secret: string; avatars: string; explorer: string;
+  oauth: { clientId: string; clientSecret: string; web: string; api: string };
+};
+type User = { id: number; login: string };
+
+const ROOT = new URL("../", import.meta.url);
+const FILES: Record<string, [string, string]> = {
+  "/": ["web/index.html", "text/html; charset=utf-8"],
+  "/app.js": ["web/app.js", "text/javascript; charset=utf-8"],
+  "/styles.css": ["web/styles.css", "text/css; charset=utf-8"],
+  "/icon.svg": ["web/icon.svg", "image/svg+xml"],
+  "/display.woff2": ["node_modules/@fontsource-variable/bricolage-grotesque/files/bricolage-grotesque-latin-wght-normal.woff2", "font/woff2"],
+  "/mono.woff2": ["node_modules/@fontsource-variable/jetbrains-mono/files/jetbrains-mono-latin-wght-normal.woff2", "font/woff2"],
+};
+class Refuse extends Error {
+  status: number;
+  constructor(status: number, message: string) { super(message); this.status = status; }
+}
+
+export function web(chain: Chain, cfg: WebConfig) {
+  const secure = cfg.site.startsWith("https:");
+  const prefix = secure ? "__Host-" : "";
+  const cookie = (name: string, value: string, maxAge: number) =>
+    `${prefix}${name}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${secure ? "; Secure" : ""}`;
+  const cookies = (req: IncomingMessage) =>
+    Object.fromEntries((req.headers.cookie ?? "").split(/;\s*/).map((c) => {
+      const i = c.indexOf("=");
+      return [c.slice(0, i), c.slice(i + 1)];
+    }));
+  const user = (req: IncomingMessage) => open<User>(cfg.secret, "session", cookies(req)[prefix + "session"]);
+  const lastAction = new Map<string, number>();
+  const csp =
+    `default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; connect-src 'self'; ` +
+    `img-src 'self' ${new URL(cfg.avatars).origin}; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`;
+
+  /** The bot pays the gas, so each account can only ask it for one transaction a minute. */
+  function throttle(key: string) {
+    const now = Date.now();
+    for (const [k, t] of lastAction) if (now - t > 60_000) lastAction.delete(k);
+    if (lastAction.has(key)) throw new Refuse(429, "Please wait a minute and try again.");
+    lastAction.set(key, now);
+  }
+
+  async function body(req: IncomingMessage): Promise<Record<string, unknown>> {
+    if (req.headers.origin !== cfg.site || !req.headers["content-type"]?.startsWith("application/json")) {
+      throw new Refuse(403, "Request refused.");
+    }
+    let text = "";
+    for await (const part of req) {
+      text += part;
+      if (text.length > 2_000) throw new Refuse(413, "Too large.");
+    }
+    try {
+      const v = JSON.parse(text);
+      if (v && typeof v === "object") return v;
+    } catch {}
+    throw new Refuse(400, "Bad request.");
+  }
+
+  async function githubUser(code: string, verifier: string): Promise<User> {
+    const t = await fetch(`${cfg.oauth.web}/login/oauth/access_token`, {
+      method: "POST",
+      headers: { accept: "application/json", "content-type": "application/json" },
+      body: JSON.stringify({
+        client_id: cfg.oauth.clientId, client_secret: cfg.oauth.clientSecret, code,
+        redirect_uri: `${cfg.site}/auth/callback`, code_verifier: verifier,
+      }),
+      signal: AbortSignal.timeout(15_000),
+    });
+    const { access_token } = (await t.json()) as { access_token?: string };
+    if (!access_token) throw new Refuse(400, "GitHub sign-in failed. Please try again.");
+    const r = await fetch(`${cfg.oauth.api}/user`, {
+      headers: { authorization: `Bearer ${access_token}`, "user-agent": "clank-repo" },
+      signal: AbortSignal.timeout(15_000),
+    });
+    const u = (await r.json()) as Partial<User>;
+    if (!r.ok || !Number.isSafeInteger(u.id) || !u.login) throw new Refuse(400, "GitHub sign-in failed. Please try again.");
+    return { id: u.id!, login: u.login };
+  }
+
+  async function route(req: IncomingMessage, res: ServerResponse, url: URL) {
+    const json = (v: unknown, status = 200) => {
+      res.writeHead(status, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
+      res.end(JSON.stringify(v));
+    };
+    const redirect = (to: string, set: string[]) => {
+      res.writeHead(302, { location: to, "set-cookie": set, "cache-control": "no-store" });
+      res.end();
+    };
+    const at = `${req.method} ${url.pathname}`;
+
+    const file = req.method === "GET" ? FILES[url.pathname] : undefined;
+    if (file) {
+      const data = await readFile(new URL(file[0], ROOT));
+      res.writeHead(200, { "content-type": file[1], "cache-control": file[1] === "font/woff2" ? "public, max-age=604800" : "no-cache" });
+      return res.end(data);
+    }
+    if (at === "GET /api/config") return json({ handle: cfg.handle, avatars: cfg.avatars, explorer: cfg.explorer });
+    if (at === "GET /api/coins") return json(await chain.coins());
+
+    const meta = /^GET \/meta\/(\d{1,15})$/.exec(at);
+    if (meta) {
+      const c = (await chain.coins()).find((x) => x.repoId === meta[1]);
+      if (!c) throw new Refuse(404, "No coin for this repo.");
+      return json({
+        name: c.name, symbol: c.symbol, image: `${cfg.avatars}/u/${c.accountId}`,
+        description: `The coin of github.com/${c.repo}, launched by the repo's owner.`,
+        external_link: `https://github.com/${c.repo}`,
+      });
+    }
+
+    if (at === "GET /auth/login") {
+      const state = randomBytes(16).toString("base64url");
+      const verifier = randomBytes(32).toString("base64url");
+      const q = new URLSearchParams({
+        client_id: cfg.oauth.clientId, redirect_uri: `${cfg.site}/auth/callback`, state, allow_signup: "false",
+        code_challenge: createHash("sha256").update(verifier).digest("base64url"), code_challenge_method: "S256",
+      });
+      return redirect(`${cfg.oauth.web}/login/oauth/authorize?${q}`, [
+        cookie("login", seal(cfg.secret, "login", { state, verifier }, 600_000), 600),
+      ]);
+    }
+    if (at === "GET /auth/callback") {
+      const login = open<{ state?: string; verifier?: string }>(cfg.secret, "login", cookies(req)[prefix + "login"]);
+      const code = url.searchParams.get("code");
+      if (!login?.state || !login.verifier || login.state !== url.searchParams.get("state") || !code) {
+        return redirect("/#claim", [cookie("login", "", 0)]);
+      }
+      const u = await githubUser(code, login.verifier);
+      return redirect("/#claim", [
+        cookie("login", "", 0), cookie("session", seal(cfg.secret, "session", u, 3_600_000), 3_600),
+      ]);
+    }
+
+    if (at === "GET /api/me") {
+      const u = user(req);
+      if (!u?.id) return json(null);
+      const [coins, payout] = await Promise.all([chain.coins(), chain.payoutOf(u.id)]);
+      return json({ login: u.login, id: u.id, payout, coins: coins.filter((c) => c.accountId === String(u.id)) });
+    }
+    if (at === "POST /api/logout") {
+      await body(req);
+      res.setHeader("set-cookie", cookie("session", "", 0));
+      return json({});
+    }
+    if (at === "POST /api/payout" || at === "POST /api/collect") {
+      const b = await body(req);
+      const u = user(req);
+      if (!u?.id) throw new Refuse(401, "Please sign in again.");
+      const mine = (await chain.coins()).filter((c) => c.accountId === String(u.id));
+      if (!mine.length) throw new Refuse(400, "This GitHub account has no coins yet.");
+      if (at === "POST /api/payout") {
+        const to = b.address;
+        if (typeof to !== "string" || !isAddress(to) || /^0x0{40}$/.test(to)) {
+          throw new Refuse(400, "That isn't a valid Base address.");
+        }
+        const taken = [chain.pad, ...mine.map((c) => c.token)].map((x) => x.toLowerCase());
+        if (taken.includes(to.toLowerCase())) throw new Refuse(400, "That's a coin's address, not a wallet.");
+        throttle(`payout:${u.id}`);
+        await chain.requestPayout(u.id, getAddress(to));
+      } else {
+        const coin = mine.find((c) => c.repoId === b.repoId);
+        if (!coin) throw new Refuse(400, "That coin isn't yours.");
+        if (!(await chain.payoutOf(u.id)).current) throw new Refuse(400, "Your wallet address isn't active yet.");
+        if (coin.feesWei === "0") throw new Refuse(400, "There's nothing to collect yet.");
+        throttle(`collect:${u.id}:${coin.repoId}`);
+        await chain.pay(coin.repoId);
+      }
+      return json({ payout: await chain.payoutOf(u.id) });
+    }
+    throw new Refuse(404, "Not found.");
+  }
+
+  return createServer(async (req, res) => {
+    res.setHeader("content-security-policy", csp);
+    res.setHeader("x-content-type-options", "nosniff");
+    res.setHeader("referrer-policy", "same-origin");
+    if (secure) res.setHeader("strict-transport-security", "max-age=31536000");
+    try {
+      await route(req, res, new URL(req.url ?? "/", cfg.site));
+    } catch (e) {
+      const known = e instanceof Refuse;
+      if (!known) console.error(req.method, req.url?.split("?")[0], brief(e));
+      if (res.headersSent) return res.end();
+      res.writeHead(known ? e.status : 500, { "content-type": "application/json; charset=utf-8" });
+      res.end(JSON.stringify({ error: known ? e.message : "Something went wrong. Please try again." }));
+    }
+  });
+}
