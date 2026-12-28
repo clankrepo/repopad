@@ -89,6 +89,14 @@ export class GitHub {
     });
   }
 
+  /** Threads in the bot's own public repos with news since then. GitHub never notifies an account about its own words. */
+  async own(handle: string, since: string): Promise<Mention[]> {
+    const list = await this.all<{ number: number; repository: Repo }>(`/user/issues?filter=all&state=all&since=${encodeURIComponent(since)}`);
+    return list
+      .filter((i) => i.repository.owner.login.toLowerCase() === handle.toLowerCase() && !i.repository.private && REPO.test(i.repository.full_name))
+      .map((i) => ({ threadId: "", repo: i.repository.full_name, issue: i.number, since }));
+  }
+
   comments(repo: string, issue: number, since: string | null) {
     return this.all<Comment>(`/repos/${repo}/issues/${issue}/comments${since ? `?since=${encodeURIComponent(since)}` : ""}`);
   }

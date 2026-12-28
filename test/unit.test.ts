@@ -262,6 +262,21 @@ test("a failed launch's picture isn't left on a later one without a picture", as
   assert.equal(calls.length, 1);
   assert.equal(await logos().get("1"), null);
 });
+test("the bot's account can launch from its own repo, but nothing said before this existed counts", async () => {
+  gh.addRepo(gh.bot, "mine", 1); gh.addRepo(gh.bot, "later", 2); gh.addRepo(gh.bot, "quiet", 3, { private: true });
+  const old = new Date(Date.now() - 5 * 60_000).toISOString();
+  gh.say("ClankRepo/mine", 1, gh.bot, "@clankrepo launch OLD", { created_at: old });
+  await newBot().tick();
+  await newBot().tick();
+  assert.equal(calls.length, 0);
+  await new Promise((r) => setTimeout(r, 1100)); // GitHub's times have one-second steps
+  gh.say("ClankRepo/mine", 1, gh.bot, "@clankrepo launch COOLCAT Cool Cat");
+  gh.say("ClankRepo/later", 1, eve, "@clankrepo launch EVIL");
+  gh.say("ClankRepo/quiet", 1, gh.bot, "@clankrepo launch SECRET");
+  for (let i = 0; i < 3; i++) await newBot().tick();
+  assert.deepEqual(calls.map((c) => [c.symbol, c.name]), [["COOLCAT", "Cool Cat"]]);
+  assert.equal(gh.comments.filter((c) => c.repo === "ClankRepo/mine" && /is live/.test(c.body)).length, 1);
+});
 test("a full day gets a clear answer, and a new command works the next day", async () => {
   gh.addRepo(ada, "db", 1);
   gh.say("ada/db", 1, ada, cmd);

@@ -12,7 +12,10 @@ export type Launcher = {
   roomToday(): Promise<boolean>;
   launch(i: { repoId: number; accountId: number; repo: string; name: string; symbol: string; contractURI: string }): Promise<string>;
 };
-type State = { threads: (Mention & { failingSince?: number })[]; done: number[]; tries: Record<string, number> };
+type State = { threads: (Mention & { failingSince?: number })[]; done: number[]; tries: Record<string, number>;
+  /** The bot's own repos: ignore anything said before `from`, and look for news since `seen`. */
+  own?: { from: number; seen: number };
+};
 const MAX_TRIES = 5;
 const MAX_AGE = 7 * 86_400_000;
 const GIVE_UP = 86_400_000;
@@ -37,6 +40,25 @@ export class Bot {
     this.store = store;
     this.logos = logos;
     this.o = o;
+  }
+
+  /** Adds threads from the bot's own repos, so its account can launch coins like any other. */
+  private async ownRepos() {
+    const now = Date.now();
+    if (!this.state.own) {
+      this.state.own = { from: now, seen: now };
+      return this.save();
+    }
+    // looks back a little further than the last mark; `done` keeps anything from being answered twice
+    const since = new Date(Math.max(this.state.own.from, this.state.own.seen - 120_000)).toISOString().replace(/\.\d+Z/, "Z");
+    for (const m of await this.gh.own(this.o.handle, since)) {
+      if (this.o.testRepo && m.repo.toLowerCase() !== this.o.testRepo.toLowerCase()) continue;
+      if (!this.state.threads.some((t) => t.repo === m.repo && t.issue === m.issue)) this.state.threads.push(m);
+    }
+    if (this.state.threads.length || now - this.state.own.seen > 300_000) {
+      this.state.own.seen = now;
+      await this.save();
+    }
   }
 
   private save() {
@@ -70,6 +92,8 @@ export class Bot {
       await this.save();
       await this.gh.markRead(m.threadId);
     }
+    // a problem here must not stop launches for everyone else
+    await this.ownRepos().catch((e) => this.o.log?.(`own repos: ${brief(e)}`));
     for (const m of [...this.state.threads]) {
       if (Date.now() > this.deadline) return;
       try {
@@ -98,6 +122,7 @@ export class Bot {
     for (const c of said) {
       if (this.state.done.includes(c.id) || !parseCommand(c.body ?? "", this.o.handle)) continue;
       if (Date.now() - Date.parse(c.created_at) > MAX_AGE) continue;
+      if (m.repo.split("/")[0]!.toLowerCase() === this.o.handle.toLowerCase() && Date.parse(c.created_at) < (this.state.own?.from ?? 0)) continue;
       if (Date.now() > this.deadline) return false;
       try {
         await this.handle(m, c);

@@ -71,6 +71,14 @@ export class FakeGitHub {
       }
 
       if (token !== "bot-token") return send(401, {});
+      if (at === "GET /user/issues") {
+        const since = Date.parse(url.searchParams.get("since")!);
+        const news = new Map<string, unknown>();
+        for (const c of [...this.comments, ...[...this.openings].map(([k, c]) => ({ ...c, repo: k.split("#")[0]!, issue: Number(k.split("#")[1]) }))]) {
+          if (Date.parse(c.updated_at) >= since) news.set(`${c.repo}#${c.issue}`, { number: c.issue, repository: this.repos.get(c.repo) });
+        }
+        return send(200, url.searchParams.get("page") !== "1" ? [] : [...news.values()]);
+      }
       if (at === "GET /notifications") {
         return send(200, url.searchParams.get("page") !== "1" ? [] : this.threads.filter((t) => t.unread).map((t) => ({
           id: t.id, reason: "mention", last_read_at: t.last_read_at,
@@ -161,7 +169,7 @@ export class FakeGitHub {
   /** Someone comments. A mention of the bot makes the thread unread, as on GitHub. */
   say(repo: string, issue: number, user: User, body: string, over: Partial<Comment> = {}) {
     const c = this.add(repo, issue, user, body, over);
-    if (body.toLowerCase().includes("@" + this.bot.login.toLowerCase())) {
+    if (user !== this.bot && body.toLowerCase().includes("@" + this.bot.login.toLowerCase())) {
       const t = this.threads.find((x) => x.repo === repo && x.issue === issue);
       if (t) t.unread = true;
       else this.threads.push({ id: String(this.threads.length + 1), repo, issue, last_read_at: null, unread: true });

@@ -34,6 +34,7 @@ Coins still launch only on the local fork, the bot acts in one repo, and its rep
 
 - Public, original, non-empty repos at least 30 days old, owned by a person. Organization repos aren't supported yet.
 - The command can be a comment or an issue's own text, written by the repo's owner. Edited text is refused, because anyone with write access can edit it.
+- The ClankRepo account can launch from its own repos too. The bot checks those directly, because GitHub never notifies an account about its own words.
 - One coin per repo, keyed by GitHub's permanent repo id. The name and ticker can't be changed.
 - A picture attached after the command (PNG, JPG, GIF or WebP, up to 2 MB and 4096 pixels a side) becomes the logo. The bot stores a copy. Without one, the owner's GitHub picture is used.
 - 2% trade fee. After Clanker's cut: 70% repo owner, 20% holders with at least 0.1% of supply, 10% treasury.
