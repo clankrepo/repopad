@@ -1,4 +1,4 @@
-// The few GitHub REST calls the bot and the claim page need.
+// The few GitHub REST calls the bot and the feed and collect page need.
 
 export type Repo = {
   id: number;
@@ -11,6 +11,10 @@ export type Repo = {
   size: number;
   created_at: string;
   owner: { id: number; login: string; type: string };
+  description?: string | null;
+  language?: string | null;
+  stargazers_count?: number;
+  pushed_at?: string;
 };
 export type Comment = {
   id: number;
@@ -110,6 +114,13 @@ export class GitHub {
     return { ...i, id: -i.id };
   }
   repo = (repo: string) => this.call<Repo>("GET", `/repos/${repo}`);
+  /** By permanent id, so it still finds a renamed repo. */
+  repoById = (id: number) => this.call<Repo>("GET", `/repositories/${id}`);
+  /** The last 52 weeks, or null while GitHub is still counting. */
+  async weeklyCommits(repo: string): Promise<number[] | null> {
+    const v = await this.call<{ all?: number[] } | undefined>("GET", `/repos/${repo}/stats/participation`);
+    return Array.isArray(v?.all) && v.all.length ? v.all.slice(-52).map(Number) : null;
+  }
   reply = (repo: string, issue: number, body: string) =>
     this.call<Comment>("POST", `/repos/${repo}/issues/${issue}/comments`, { body });
   markRead = (threadId: string) => this.call<void>("PATCH", `/notifications/threads/${encodeURIComponent(threadId)}`);

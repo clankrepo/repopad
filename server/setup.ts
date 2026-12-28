@@ -2,6 +2,7 @@
 import { isAddress, isHex } from "viem";
 import { Bot } from "./bot.ts";
 import { Chain } from "./chain.ts";
+import { Feed } from "./feed.ts";
 import { GitHub } from "./github.ts";
 import { brief } from "./log.ts";
 import { FileStore, RedisStore, type Store } from "./store.ts";
@@ -28,10 +29,12 @@ export function setup(env: NodeJS.ProcessEnv, serverless: boolean) {
   const handle = need("BOT_HANDLE");
   const api = env.GITHUB_API ?? "https://api.github.com";
   const chain = new Chain(need("BASE_RPC_URL"), pad, key, store);
-  const bot = new Bot(new GitHub(api, need("GITHUB_BOT_TOKEN")), chain, store, {
+  const gh = new GitHub(api, need("GITHUB_BOT_TOKEN"));
+  const feed = new Feed(chain, gh, store, env.DEX_API);
+  const bot = new Bot(gh, chain, store, {
     handle, site, testRepo: env.TEST_REPO?.trim() || undefined, log: (s) => console.log("bot:", s),
   });
-  const site_ = handler(chain, store, {
+  const site_ = handler(chain, feed, store, {
     site, handle, secret,
     avatars: env.AVATARS ?? "https://avatars.githubusercontent.com", explorer: "https://basescan.org",
     oauth: {
@@ -39,5 +42,5 @@ export function setup(env: NodeJS.ProcessEnv, serverless: boolean) {
       web: env.GITHUB_WEB ?? "https://github.com", api,
     },
   });
-  return { bot, handle: site_, brief };
+  return { bot, feed, handle: site_, brief };
 }

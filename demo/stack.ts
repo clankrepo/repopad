@@ -11,6 +11,7 @@ import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { base } from "viem/chains";
 import { Bot } from "../server/bot.ts";
 import { Chain } from "../server/chain.ts";
+import { Feed } from "../server/feed.ts";
 import { GitHub } from "../server/github.ts";
 import { FileStore } from "../server/store.ts";
 import { handler } from "../server/web.ts";
@@ -72,10 +73,12 @@ export async function startStack(o: {
     const site = `http://localhost:${port}`;
     const store = new FileStore(join(mkdtempSync(join(tmpdir(), "clank-repo-")), "bot.json"));
     const chain = new Chain(rpc, pad, botWallet.key, store);
-    const bot = new Bot(o.live?.github ?? new GitHub(gh.url, "bot-token"), chain, store, {
+    const github = o.live?.github ?? new GitHub(gh.url, "bot-token");
+    const feed = new Feed(chain, github, store);
+    const bot = new Bot(github, chain, store, {
       handle: o.live?.handle ?? gh.bot.login, testRepo: o.live?.repo, site, log: o.log,
     });
-    server = createSite(handler(chain, store, {
+    server = createSite(handler(chain, feed, store, {
       site, handle: o.live?.handle ?? gh.bot.login, secret: generatePrivateKey(),
       avatars: o.live ? "https://avatars.githubusercontent.com" : gh.url, explorer: "https://basescan.org",
       oauth: { clientId: "demo", clientSecret: "demo-secret", web: gh.url, api: gh.url },
@@ -104,7 +107,7 @@ export async function startStack(o: {
       await test.increaseTime({ seconds });
       await test.mine({ blocks: 1 });
     };
-    return { gh, chain, bot, site, pad, pub, rpc, botKey: botWallet.key, trade, skip, stop };
+    return { gh, chain, bot, feed, site, pad, pub, rpc, botKey: botWallet.key, trade, skip, stop };
   } catch (e) {
     stop();
     throw e;

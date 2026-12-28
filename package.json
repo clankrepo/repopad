@@ -19,7 +19,7 @@
     "test:vercel": "npm run build:vercel && node --test test/e2e/vercel.test.ts"
   },
   "dependencies": {
-    "@fontsource-variable/bricolage-grotesque": "^5.2.0",
+    "@fontsource-variable/archivo": "^6.0.1",
     "@fontsource-variable/jetbrains-mono": "^5.2.0",
     "@noble/hashes": "1.8.0",
     "viem": "2.58.13"

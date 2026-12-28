@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { getAddress, isAddress } from "viem";
 import type { Chain } from "./chain.ts";
+import type { Feed } from "./feed.ts";
 import { brief } from "./log.ts";
 import { open, seal } from "./session.ts";
 import type { Store } from "./store.ts";
@@ -21,7 +22,7 @@ export const FILES: Record<string, [string, string]> = {
   "/app.js": ["web/app.js", "text/javascript; charset=utf-8"],
   "/styles.css": ["web/styles.css", "text/css; charset=utf-8"],
   "/icon.svg": ["web/icon.svg", "image/svg+xml"],
-  "/display.woff2": ["node_modules/@fontsource-variable/bricolage-grotesque/files/bricolage-grotesque-latin-wght-normal.woff2", "font/woff2"],
+  "/display.woff2": ["node_modules/@fontsource-variable/archivo/files/archivo-latin-wdth-normal.woff2", "font/woff2"],
   "/mono.woff2": ["node_modules/@fontsource-variable/jetbrains-mono/files/jetbrains-mono-latin-wght-normal.woff2", "font/woff2"],
 };
 export const headers = (avatars: string, secure: boolean): Record<string, string> => ({
@@ -37,7 +38,7 @@ class Refuse extends Error {
   constructor(status: number, message: string) { super(message); this.status = status; }
 }
 
-export function handler(chain: Chain, store: Store, cfg: WebConfig) {
+export function handler(chain: Chain, feed: Feed, store: Store, cfg: WebConfig) {
   const secure = cfg.site.startsWith("https:");
   const prefix = secure ? "__Host-" : "";
   const cookie = (name: string, value: string, maxAge: number) =>
@@ -110,7 +111,7 @@ export function handler(chain: Chain, store: Store, cfg: WebConfig) {
       return res.end(data);
     }
     if (at === "GET /api/config") return json({ handle: cfg.handle, avatars: cfg.avatars, explorer: cfg.explorer });
-    if (at === "GET /api/coins") return json(await chain.coins(), SHARED);
+    if (at === "GET /api/coins") return json(await feed.list(), SHARED);
 
     const meta = /^GET \/meta\/(\d{1,15})$/.exec(at);
     if (meta) {
@@ -138,10 +139,10 @@ export function handler(chain: Chain, store: Store, cfg: WebConfig) {
       const login = open<{ state?: string; verifier?: string }>(cfg.secret, "login", cookies(req)[prefix + "login"]);
       const code = url.searchParams.get("code");
       if (!login?.state || !login.verifier || login.state !== url.searchParams.get("state") || !code) {
-        return redirect("/#claim", [cookie("login", "", 0)]);
+        return redirect("/#/collect", [cookie("login", "", 0)]);
       }
       const u = await githubUser(code, login.verifier);
-      return redirect("/#claim", [
+      return redirect("/#/collect", [
         cookie("login", "", 0), cookie("session", seal(cfg.secret, "session", u, 3_600_000), 3_600),
       ]);
     }

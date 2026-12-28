@@ -153,7 +153,8 @@ export class Bot {
     }
     await say(
       `**$${cmd.symbol} is live on Base.** ${this.link(token)}\n\nToken: \`${token}\`\n\n` +
-        `Your share of trading fees builds up under your GitHub account. Collect it at ${this.o.site}/#claim`,
+        `Your share of trading fees builds up under your GitHub account. Collect it at ${this.o.site}/#/collect\n\n` +
+        `See it in the feed: ${this.o.site}/#/coin/${repo.id}`,
     );
   }
 

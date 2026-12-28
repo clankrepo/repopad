@@ -3,50 +3,79 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>ClankRepo: launch your repo's coin with one comment</title>
-<meta name="description" content="Repo owners launch a Clanker v5 coin on Base by posting one GitHub comment. No wallet needed.">
+<title>ClankRepo: coins launched from GitHub</title>
+<meta name="description" content="A live feed of Clanker coins launched by the owners of GitHub repos, with each repo's real commit activity.">
+<meta name="theme-color" content="#131318">
 <link rel="icon" href="/icon.svg">
 <link rel="preload" href="/display.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/styles.css">
 <script type="module" src="/app.js"></script>
 </head>
 <body>
+<a class="skip" href="#main">Skip to content</a>
 <header class="bar">
-  <a class="brand" href="#"><img src="/icon.svg" alt="" width="28" height="28">ClankRepo</a>
-  <nav><a href="#coins">Coins</a><a href="#claim">Collect fees</a></nav>
+  <a class="brand" href="#/"><img src="/icon.svg" alt="" width="30" height="30">ClankRepo</a>
+  <nav><a href="#/" data-nav="feed">Feed</a><a href="#/collect" data-nav="collect">Collect fees</a></nav>
+  <a class="button" href="#/launch">Launch a coin</a>
 </header>
-<main>
-  <p class="notice" id="notice" hidden>Preview: launches aren't open yet, so the bot won't reply to comments.</p>
-  <section class="hero" id="home">
-    <h1>Your repo's coin is one comment away.</h1>
-    <form class="composer" id="composer">
-      <label class="sr" for="ticker">Ticker</label>
-      <div class="line"><span id="lead">@bot launch</span><input id="ticker" value="FASTDB" maxlength="10" autocomplete="off" autocapitalize="characters" spellcheck="false"></div>
-      <div class="under">
-        <p id="hint">Post it as an issue or a comment on a public repo you own.</p>
-        <button type="submit" id="copy">Copy comment</button>
+<p class="notice" id="notice" hidden>These coins are made-up examples. Real ones will appear here when launches open.</p>
+<main id="main" tabindex="-1">
+  <section data-view="feed" hidden>
+    <div class="top">
+      <h1>Coins launched from GitHub</h1>
+      <p>Each one was started by the repo's owner. The skyline is a year of the repo's commits.</p>
+    </div>
+    <div class="tools">
+      <div class="tabs" role="group" aria-label="Sort coins">
+        <button type="button" data-sort="new" aria-pressed="true">New</button>
+        <button type="button" data-sort="cap" aria-pressed="false">Top value</button>
+        <button type="button" data-sort="active" aria-pressed="false">Most commits</button>
       </div>
+      <label class="search"><span class="sr">Search coins</span><input id="search" type="search" placeholder="Search a ticker or repo" autocomplete="off"></label>
+    </div>
+    <div class="heads" aria-hidden="true"><span>Coin</span><span>Commits, last 52 weeks</span><span>Value</span><span>24 hours</span><span></span></div>
+    <ol class="feed" id="feed"><li class="empty">Loading coins…</li></ol>
+    <button type="button" class="quiet-button" id="more" hidden>Show more coins</button>
+  </section>
+
+  <section data-view="coin" id="coin" hidden></section>
+
+  <section data-view="launch" class="narrow" hidden>
+    <h1>Launch your repo's coin</h1>
+    <form class="composer" id="composer">
+      <label for="ticker">Pick a ticker</label>
+      <div class="line"><span id="lead">@ClankRepo launch</span><input id="ticker" value="FASTDB" maxlength="10" autocomplete="off" autocapitalize="characters" spellcheck="false"></div>
+      <button type="submit" id="copy">Copy</button>
+      <p id="hint" role="status">Then post it as an issue or a comment on a public repo you own.</p>
     </form>
-    <dl class="facts">
-      <div><dt>70%</dt><dd>of fees go to you</dd></div>
-      <div><dt>20%</dt><dd>go to top holders</dd></div>
-      <div><dt>10%</dt><dd>go to ClankRepo</dd></div>
-      <p>Every trade has a 2% fee. Clanker takes its cut first, and this is how the rest is split. Top holders are wallets with at least 0.1% of the supply. We pay the launch gas, so you don't need a wallet until you collect.</p>
+    <ol class="steps">
+      <li><b>Post it on your repo</b>We check on GitHub that you own the repo.</li>
+      <li><b>Your coin goes live</b>The bot replies with a link, usually within two minutes. We pay the gas.</li>
+      <li><b>Collect when you like</b>Fees wait under your GitHub account. You only need a wallet to collect them.</li>
+    </ol>
+    <h2>Where the 2% trading fee goes</h2>
+    <div class="split" aria-hidden="true"><i></i><i></i><i></i></div>
+    <dl class="shares">
+      <div><dt>70%</dt><dd>You, the repo's owner</dd></div>
+      <div><dt>20%</dt><dd>Holders with 0.1% of the supply or more</dd></div>
+      <div><dt>10%</dt><dd>ClankRepo</dd></div>
     </dl>
+    <p class="soft">These are shares of what's left after Clanker takes its cut.</p>
+    <h2>Which repos can launch</h2>
+    <ul class="rules">
+      <li>Public repos that belong to a person, not an organization</li>
+      <li>At least 30 days old, with code in them, and not a fork</li>
+      <li>One coin per repo. The name and ticker can't be changed later</li>
+    </ul>
   </section>
 
-  <section id="coins">
-    <h2>Coins</h2>
-    <div id="list" aria-live="polite"><p class="quiet">Loading coins…</p></div>
-  </section>
-
-  <section id="claim">
-    <h2>Collect your fees</h2>
-    <div id="account" aria-live="polite"><p class="quiet">Checking your account…</p></div>
+  <section data-view="collect" class="narrow" hidden>
+    <h1>Collect your fees</h1>
+    <div id="account" aria-live="polite"></div>
   </section>
 </main>
 <footer>
-  <p>Only a repo's owner can launch its coin, and each repo gets one. Coins can lose all their value, and owning one doesn't give you a share of the project.</p>
+  <p>Coins can lose all their value. Owning one doesn't give you a share of the project.</p>
   <p>Not affiliated with GitHub or Clanker.</p>
 </footer>
 </body>

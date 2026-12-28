@@ -13,6 +13,7 @@ export class FakeGitHub {
   threads: Thread[] = [];
   openings = new Map<string, Comment>();
   editedNodes = new Set<string>();
+  weeks = new Map<string, number[]>();
   /** Who is signed in to the pretend github.com. */
   signedIn: User | null = null;
   failReplies = 0;
@@ -97,6 +98,16 @@ export class FakeGitHub {
       if (m) {
         const c = this.comments.find((x) => x.id === Number(m![2]));
         return c ? send(200, c) : send(404, {});
+      }
+      m = /^GET \/repositories\/(\d+)$/.exec(at);
+      if (m) {
+        const r = [...this.repos.values()].find((x) => x.id === Number(m![1]));
+        return r ? send(200, r) : send(404, {});
+      }
+      m = /^GET \/repos\/([^/]+\/[^/]+)\/stats\/participation$/.exec(at);
+      if (m) {
+        const w = this.weeks.get(m[1]!);
+        return w ? send(200, { all: w }) : send(202, {});
       }
       m = /^GET \/repos\/([^/]+\/[^/]+)$/.exec(at);
       if (m) return this.repos.has(m[1]!) ? send(200, this.repos.get(m[1]!)) : send(404, {});

@@ -2,6 +2,7 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { brief } from "./log.ts";
+import { samples } from "./sample.ts";
 import { setup } from "./setup.ts";
 
 export const MAX_SECONDS = 300;
@@ -19,7 +20,7 @@ export default async function (req: IncomingMessage, res: ServerResponse) {
     if (path === "/api/config") {
       return json(200, { handle: "ClankRepo", avatars: "https://avatars.githubusercontent.com", explorer: "https://basescan.org", preview: true });
     }
-    if (path === "/api/coins") return json(200, []);
+    if (path === "/api/coins") return json(200, samples());
     return json(404, { error: "Launches aren't open yet." });
   }
   try {
@@ -30,7 +31,10 @@ export default async function (req: IncomingMessage, res: ServerResponse) {
       return json(401, { error: "Not allowed." });
     }
     // leave time to finish a launch that has already started
-    const ran = await app.bot.tick(Date.now() + (MAX_SECONDS - 150) * 1000);
+    const deadline = Date.now() + (MAX_SECONDS - 150) * 1000;
+    const ran = await app.bot.tick(deadline);
+    // a feed problem must not look like a bot problem
+    if (ran) await app.feed.refresh(deadline).catch((e) => console.error("feed:", brief(e)));
     json(200, { ran });
   } catch (e) {
     console.error(brief(e));

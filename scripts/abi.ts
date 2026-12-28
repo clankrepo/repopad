@@ -6,10 +6,11 @@ const strip = (x: any): any =>
   Array.isArray(x) ? x.map(strip)
     : x && typeof x === "object" ? Object.fromEntries(Object.entries(x).filter(([k]) => k !== "internalType").map(([k, v]) => [k, strip(v)]))
     : x;
-const calls = ["launch", "previewLaunchParams", "isLaunched", "coinOf", "latest", "coinCount", "payoutOf", "requestPayout", "pay"];
+const calls = ["launch", "previewLaunchParams", "isLaunched", "coinOf", "latest", "coinCount", "payoutOf", "requestPayout", "pay", "factory"];
 const pad = load("ClankRepoPad.sol/ClankRepoPad").filter((x) => x.type === "error" || x.type === "event" || calls.includes(x.name));
 const factory = [
   ...load("ClankRepoFork.t.sol/IFactoryReads"),
+  ...load("IClankerV5.sol/IClankerV5FactoryPool").filter((x) => x.name !== "poolManager"),
   ...load("IClankerV5.sol/IClankerV5Factory").filter((x) => x.name === "nativeLaunchFee"),
 ];
 writeFileSync(new URL("../server/abi.ts", import.meta.url),

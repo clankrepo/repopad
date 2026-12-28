@@ -1,0 +1,104 @@
+// What the home page shows: every coin with its repo's activity (from GitHub) and its market (from DexScreener, or
+// straight from the pool). GitHub is only asked by `refresh`, on the bot's schedule, so visitors can't use up its limit.
+import type { Chain, Coin } from "./chain.ts";
+import { GitHubError, type GitHub } from "./github.ts";
+import { brief } from "./log.ts";
+import type { Store } from "./store.ts";
+
+export type RepoFacts = {
+  at: number;
+  /** The repo was deleted or made private. */
+  gone?: boolean;
+  fullName?: string; description?: string; language?: string; stars?: number; pushedAt?: string;
+  /** Commits a week, oldest first. */
+  weeks?: number[];
+};
+export type Market = { usd: number | null; change24h: number | null; volume24h: number | null };
+export type FeedItem = Coin & { facts: RepoFacts | null; market: Market | null };
+
+const STALE = 30 * 60_000;
+const PER_RUN = 40; // two GitHub calls each
+const num = (x: unknown) => (typeof x === "number" && Number.isFinite(x) ? x : null);
+
+export class Feed {
+  private chain: Chain;
+  private gh: GitHub;
+  private store: Store;
+  private dex: string;
+  private cache: { at: number; items: Promise<FeedItem[]> } | null = null;
+
+  constructor(chain: Chain, gh: GitHub, store: Store, dex = "https://api.dexscreener.com") {
+    this.chain = chain; this.gh = gh; this.store = store; this.dex = dex;
+  }
+
+  private async saved(): Promise<Record<string, RepoFacts>> {
+    return JSON.parse((await this.store.read("repos")) ?? "{}");
+  }
+
+  /** Updates the repos looked at longest ago. */
+  async refresh(deadline = Infinity, now = Date.now()) {
+    const coins = await this.chain.coins();
+    if (!coins.length) return;
+    const facts = await this.saved();
+    const due = coins
+      .filter((c) => now - (facts[c.repoId]?.at ?? 0) > STALE)
+      .sort((a, b) => (facts[a.repoId]?.at ?? 0) - (facts[b.repoId]?.at ?? 0))
+      .slice(0, PER_RUN);
+    if (!due.length) return;
+    for (const c of due) {
+      if (Date.now() > deadline) break;
+      try {
+        const r = await this.gh.repoById(Number(c.repoId));
+        const weeks = await this.gh.weeklyCommits(r.full_name);
+        facts[c.repoId] = r.private ? { at: now, gone: true } : {
+          at: now, fullName: r.full_name, description: (r.description ?? "").slice(0, 200), language: r.language ?? undefined,
+          stars: r.stargazers_count, pushedAt: r.pushed_at,
+          // GitHub answers "still counting" the first time: keep the old numbers, and try again next run
+          weeks: weeks ?? facts[c.repoId]?.weeks,
+        };
+        if (!weeks && !r.private) facts[c.repoId]!.at = now - STALE + 60_000;
+      } catch (e) {
+        if (e instanceof GitHubError && [404, 410, 451].includes(e.status)) facts[c.repoId] = { at: now, gone: true };
+        else { console.error("feed:", brief(e)); break; }
+      }
+    }
+    await this.store.write("repos", JSON.stringify(facts));
+    this.cache = null;
+  }
+
+  /** Kept for 15 seconds. */
+  list(): Promise<FeedItem[]> {
+    if (!this.cache || Date.now() - this.cache.at > 15_000) {
+      const entry = { at: Date.now(), items: this.build() };
+      this.cache = entry;
+      entry.items.catch(() => { if (this.cache === entry) this.cache = null; });
+    }
+    return this.cache.items;
+  }
+
+  private async build(): Promise<FeedItem[]> {
+    const [coins, facts] = await Promise.all([this.chain.coins(), this.saved()]);
+    const markets = await this.markets(coins.slice(0, 300).map((c) => c.token));
+    return coins.map((c) => ({ ...c, facts: facts[c.repoId] ?? null, market: markets.get(c.token.toLowerCase()) ?? null }));
+  }
+
+  /** The feed still works without prices, so a DexScreener problem is never an error for visitors. */
+  private async markets(tokens: string[]): Promise<Map<string, Market>> {
+    const out = new Map<string, Market & { depth: number }>();
+    const groups = Array.from({ length: Math.ceil(tokens.length / 30) }, (_, i) => tokens.slice(i * 30, i * 30 + 30));
+    await Promise.all(groups.map(async (g) => {
+      try {
+        const r = await fetch(`${this.dex}/tokens/v1/base/${g.join(",")}`, { signal: AbortSignal.timeout(5_000) });
+        const pairs = (await r.json()) as any[];
+        if (!r.ok || !Array.isArray(pairs)) return;
+        for (const p of pairs) {
+          const k = String(p?.baseToken?.address).toLowerCase();
+          const depth = num(p?.liquidity?.usd) ?? 0;
+          if ((out.get(k)?.depth ?? -1) >= depth) continue;
+          out.set(k, { usd: num(p.marketCap) ?? num(p.fdv), change24h: num(p.priceChange?.h24), volume24h: num(p.volume?.h24), depth });
+        }
+      } catch {}
+    }));
+    return new Map([...out].map(([k, { depth: _, ...m }]) => [k, m]));
+  }
+}

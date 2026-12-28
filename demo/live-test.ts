@@ -36,5 +36,6 @@ process.on("SIGINT", () => { s.stop(); process.exit(0); });
 console.log(`Listening as @${me.login} in ${target.full_name} only. Site: ${s.site}`);
 for (;;) {
   await s.bot.tick().catch((e: Error) => console.error("bot:", e.message));
+  await s.feed.refresh().catch((e: Error) => console.error("feed:", e.message));
   await new Promise((r) => setTimeout(r, 15_000));
 }

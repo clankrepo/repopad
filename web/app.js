@@ -1,13 +1,20 @@
 const $ = (id) => document.getElementById(id);
-/** Builds elements with textContent only: repo and coin names come from strangers. */
+/** Builds elements with text nodes only: repo names and descriptions come from strangers. */
 function el(tag, props = {}, ...kids) {
   const n = document.createElement(tag);
   for (const [k, v] of Object.entries(props)) {
     if (k === "class") n.className = v;
+    else if (k === "hue") n.style.setProperty("--hue", v);
     else if (k.startsWith("on")) n.addEventListener(k.slice(2), v);
     else if (v !== false && v != null) n.setAttribute(k, v === true ? "" : v);
   }
   n.append(...kids.flat().filter((x) => x != null && x !== false));
+  return n;
+}
+function svg(tag, props, ...kids) {
+  const n = document.createElementNS("http://www.w3.org/2000/svg", tag);
+  for (const [k, v] of Object.entries(props)) n.setAttribute(k, v);
+  n.append(...kids);
   return n;
 }
 async function api(path, body) {
@@ -16,37 +23,145 @@ async function api(path, body) {
   if (!r.ok) throw new Error(v.error ?? "Something went wrong. Please try again.");
   return v;
 }
-function eth(wei) {
-  const w = BigInt(wei);
-  if (w === 0n) return "0 ETH";
-  const n = Number(w) / 1e18;
-  return n < 0.0001 ? "<0.0001 ETH" : `${n.toLocaleString("en", { maximumFractionDigits: 4 })} ETH`;
-}
-const day = (s) => new Date(s * 1000).toLocaleDateString("en", { day: "numeric", month: "short", year: "numeric" });
-const when = (s) => new Date(s * 1000).toLocaleString("en", { weekday: "long", hour: "numeric", minute: "2-digit" });
-let cfg;
 
-function coinRow(c, action) {
-  return el("div", { class: "coin" },
-    el("img", { src: `${cfg.avatars}/u/${c.accountId}`, alt: "", loading: "lazy", width: 52, height: 52 }),
-    el("div", {}, el("b", {}, `$${c.symbol}`), el("small", {}, c.name)),
-    el("div", { class: "repo" }, el("a", { href: `https://github.com/${c.repo}`, rel: "noopener", target: "_blank" }, c.repo),
-      el("br"), el("small", {}, `Launched ${day(c.launchedAt)}`)),
-    el("div", { class: "fees num" }, eth(c.feesWei), " ", el("br"), el("small", {}, "to collect")),
-    action);
+// ------------------------------------------------------------------ words and numbers
+const short = new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 });
+const ethText = (n) => (n === 0 ? "0 ETH" : n < 0.0001 ? "<0.0001 ETH" : `${n.toLocaleString("en", { maximumFractionDigits: n < 1 ? 4 : 2 })} ETH`);
+const eth = (wei) => ethText(Number(BigInt(wei)) / 1e18);
+const value = (c) => (c.market?.usd != null ? `$${short.format(c.market.usd)}` : c.capEth ? ethText(c.capEth) : "–");
+function ago(ms) {
+  const m = Math.max(0, Math.round((Date.now() - ms) / 60000));
+  if (m < 1) return "just now";
+  if (m < 60) return `${m}m ago`;
+  if (m < 60 * 24) return `${Math.floor(m / 60)}h ago`;
+  if (m < 60 * 24 * 60) return `${Math.floor(m / 1440)}d ago`;
+  return new Date(ms).toLocaleDateString("en", { month: "short", year: "numeric" });
+}
+const month = (c) => (c.facts?.weeks ?? []).slice(-4).reduce((a, b) => a + b, 0);
+const change = (c) => {
+  const p = c.market?.change24h;
+  return p == null ? null : { text: `${p > 0 ? "+" : ""}${p.toFixed(1)}%`, tone: p > 0 ? "up" : p < 0 ? "down" : "" };
+};
+const repoOf = (c) => c.facts?.fullName ?? c.repo;
+
+// ------------------------------------------------------------------ pictures
+const HUES = {
+  TypeScript: "#5b9cf0", JavaScript: "#f2dc5d", Python: "#5fa8d8", Rust: "#f09a6b", Go: "#4fd0e6", Java: "#d9913b", "C++": "#f5719c",
+  C: "#9aa5b8", "C#": "#5cc15a", Ruby: "#e8564f", PHP: "#8f98dc", Swift: "#ff7d5c", Kotlin: "#b48cff", Solidity: "#b9b4d6", Lua: "#7f8dff",
+  HTML: "#f0744f", CSS: "#a27be0", Shell: "#9be564", Zig: "#f5b041", Dart: "#3cc8c0", Vue: "#5fcf9a", Svelte: "#ff6b45", Elixir: "#a985c4", Haskell: "#a596cc",
+};
+const hue = (c) => HUES[c.facts?.language] ?? "#a9a6b6";
+
+/** The repo's year as a skyline. Heights use a square root, so quiet weeks still show next to busy ones. */
+function ridge(c) {
+  const w = c.facts?.weeks;
+  if (c.facts?.gone) return el("p", { class: "none" }, "This repo is no longer public.");
+  if (!w?.length) return el("p", { class: "none" }, "Counting commits…");
+  const W = 1000, H = 100, top = Math.sqrt(Math.max(12, ...w));
+  const pts = w.map((v, i) => [(i / (w.length - 1)) * W, H - 2 - (Math.sqrt(v) / top) * (H - 8)]);
+  let line = `M${pts[0][0]} ${pts[0][1].toFixed(1)}`;
+  for (let i = 1; i < pts.length; i++) {
+    const [x0, y0] = pts[i - 1], [x1, y1] = pts[i], mid = ((x0 + x1) / 2).toFixed(1);
+    line += `C${mid} ${y0.toFixed(1)} ${mid} ${y1.toFixed(1)} ${x1.toFixed(1)} ${y1.toFixed(1)}`;
+  }
+  const area = `${line}V${H}H0Z`;
+  const total = w.reduce((a, b) => a + b, 0);
+  return svg("svg", { class: "ridge", viewBox: `0 0 ${W} ${H}`, preserveAspectRatio: "none", role: "img", "aria-label": `${total} commits in the last year, ${month(c)} in the last four weeks` },
+    svg("path", { class: "back", d: area }), svg("path", { class: "fill", d: area }), svg("path", { class: "edge", d: line }));
+}
+/** The owner's GitHub picture, or a drawn mark when there isn't one. */
+function face(c) {
+  const mark = () => {
+    let h = 2166136261;
+    for (const ch of repoOf(c)) h = Math.imul(h ^ ch.charCodeAt(0), 16777619) >>> 0;
+    const g = svg("svg", { class: "face", viewBox: "-1 -1 7 7", "aria-hidden": "true" });
+    for (let y = 0; y < 5; y++) for (let x = 0; x < 3; x++) {
+      if (!((h >>> (y * 3 + x)) & 1)) continue;
+      for (const at of x === 2 ? [2] : [x, 4 - x]) g.append(svg("rect", { x: at, y, width: 1.03, height: 1.03, fill: hue(c) }));
+    }
+    return g;
+  };
+  if (cfg.preview) return mark();
+  const img = el("img", { class: "face", src: `${cfg.avatars}/u/${c.accountId}?s=160`, alt: "", loading: "lazy", width: 48, height: 48 });
+  img.addEventListener("error", () => img.replaceWith(mark()), { once: true });
+  return img;
 }
 
-async function showCoins() {
+// ------------------------------------------------------------------ feed
+let cfg, coins = null, shown = 50, sort = "new", seen = null, drawn = "";
+const orders = {
+  new: (a, b) => b.launchedAt - a.launchedAt,
+  cap: (a, b) => (b.market?.usd ?? -1) - (a.market?.usd ?? -1) || b.capEth - a.capEth,
+  active: (a, b) => month(b) - month(a),
+};
+const tradeLink = (c, label = "Trade") => cfg.preview
+  ? el("span", { class: "button go", "aria-disabled": "true" }, label)
+  : el("a", { class: "button go", href: `https://www.clanker.world/clanker/${c.token}`, target: "_blank", rel: "noopener", "aria-label": `Trade ${c.symbol} on Clanker` }, label);
+
+function feedRow(c) {
+  const d = change(c);
+  const fresh = seen && !seen.has(c.repoId);
+  return el("li", { class: fresh ? "coin fresh" : "coin", hue: hue(c) },
+    el("div", { class: "who" }, face(c), el("div", {},
+      el("a", { class: "sym", href: `#/coin/${c.repoId}` }, `$${c.symbol}`),
+      el("span", { class: "sub" }, repoOf(c)),
+      el("span", { class: "sub" }, c.facts?.language && [el("i", { class: "dot" }), `${c.facts.language}, `], cfg.preview ? "example" : `launched ${ago(c.launchedAt * 1000)}`))),
+    ridge(c),
+    el("div", { class: "num" }, value(c), el("small", {}, c.market?.volume24h != null ? `$${short.format(c.market.volume24h)} traded` : "")),
+    el("div", { class: `num day ${d?.tone ?? ""}` }, d?.text ?? "–"),
+    tradeLink(c));
+}
+function drawFeed() {
+  if (!coins) return;
+  const q = $("search").value.trim().toLowerCase().replace(/^\$/, "");
+  const list = coins.filter((c) => !q || [c.symbol, c.name, repoOf(c), c.token].some((x) => x.toLowerCase().includes(q))).sort(orders[sort]);
+  $("feed").replaceChildren(...(list.length ? list.slice(0, shown).map(feedRow)
+    : [q ? el("li", { class: "empty" }, `Nothing matches "${q}".`)
+      : el("li", { class: "empty" }, el("p", {}, "No coins yet. The first repo owner to launch will be at the top of this page."), el("a", { class: "button", href: "#/launch" }, "Launch a coin"))]));
+  $("more").hidden = list.length <= shown;
+  seen = new Set(coins.map((c) => c.repoId));
+}
+async function loadCoins() {
   try {
-    const coins = await api("/api/coins");
-    $("list").replaceChildren(...(coins.length
-      ? coins.map((c) => coinRow(c, el("a", { class: "button", href: `https://www.clanker.world/clanker/${c.token}`, rel: "noopener", target: "_blank", "aria-label": `Trade ${c.symbol}` }, "Trade")))
-      : [el("p", { class: "quiet" }, "No coins yet. Yours could be the first.")]));
+    const next = await api("/api/coins");
+    const same = JSON.stringify(next);
+    coins = next;
+    if (same === drawn) return;
+    drawn = same;
+    if (view === "feed") drawFeed();
+    if (view === "coin") drawCoin();
   } catch (e) {
-    $("list").replaceChildren(el("p", { class: "error" }, e.message));
+    if (!coins) $("feed").replaceChildren(el("li", { class: "empty error" }, e.message));
   }
 }
 
+// ------------------------------------------------------------------ one coin
+function drawCoin() {
+  const c = coins?.find((x) => x.repoId === location.hash.split("/")[2]);
+  const back = el("a", { class: "back-link", href: "#/" }, "Back to all coins");
+  if (!c) return $("coin").replaceChildren(back, el("p", { class: "empty" }, coins ? "There's no coin for this repo." : "Loading…"));
+  const d = change(c), f = c.facts;
+  const fact = (k, v, tone = "") => v != null && el("div", {}, el("dt", {}, k), el("dd", { class: tone }, v));
+  const copy = el("button", { type: "button", class: "quiet-button" }, "Copy address");
+  copy.addEventListener("click", async () => {
+    try { await navigator.clipboard.writeText(c.token); copy.textContent = "Copied"; } catch { copy.textContent = "Copy it below"; }
+  });
+  $("coin").replaceChildren(back, el("div", { class: "big", hue: hue(c) },
+    el("div", { class: "title" }, face(c), el("h1", {}, `$${c.symbol}`)),
+    el("p", { class: "about" }, f?.description || `The coin of ${repoOf(c)}.`),
+    ridge(c), f?.weeks && el("div", { class: "scale" }, el("span", {}, "A year ago"), el("span", {}, "Commits a week"), el("span", {}, "Now"))),
+    el("dl", { class: "facts" },
+      fact("Value", value(c)), d && fact("24 hours", d.text, d.tone),
+      c.market?.volume24h != null && fact("Traded in 24 hours", `$${short.format(c.market.volume24h)}`),
+      f?.weeks && fact("Commits in 4 weeks", String(month(c))), f?.pushedAt && fact("Last push", ago(Date.parse(f.pushedAt))),
+      f?.stars != null && fact("Stars", short.format(f.stars)), !cfg.preview && fact("Owner's uncollected fees", eth(c.feesWei))),
+    el("div", { class: "actions" }, tradeLink(c, cfg.preview ? "Trading opens soon" : "Trade on Clanker"),
+      !cfg.preview && !f?.gone && el("a", { class: "button quiet-button", href: `https://github.com/${repoOf(c)}`, target: "_blank", rel: "noopener" }, "See the repo"),
+      !cfg.preview && copy, !cfg.preview && el("a", { class: "address", href: `${cfg.explorer}/token/${c.token}`, target: "_blank", rel: "noopener" }, c.token),
+      cfg.preview && el("p", { class: "soft" }, "This is a made-up example, not a real repo or coin.")));
+}
+
+// ------------------------------------------------------------------ collecting
 function busy(button, label, job) {
   return async (ev) => {
     ev.preventDefault();
@@ -57,7 +172,7 @@ function busy(button, label, job) {
     button.textContent = label;
     try {
       await job();
-      await Promise.all([showMe(), showCoins()]);
+      await Promise.all([showMe(), loadCoins()]);
     } catch (e) {
       box.append(el("p", { class: "error", role: "alert" }, e.message));
       button.disabled = false;
@@ -65,22 +180,21 @@ function busy(button, label, job) {
     }
   };
 }
-
 function payoutForm(p) {
   const input = el("input", { id: "address", placeholder: "0x…", autocomplete: "off", spellcheck: "false", required: true });
   const button = el("button", { type: "submit" }, "Save address");
   const form = el("form", {},
     el("label", { for: "address" }, p.current || p.pending ? "Use a different wallet" : "Where should we send your fees?"),
     el("div", { class: "field" }, input, button),
-    el("p", { class: "quiet" }, p.current
+    el("p", { class: "soft" }, p.current
       ? "A new address starts working after 3 days. Until then, fees keep going to your current one."
       : "Use a Base wallet you control. It starts working after 1 day, which protects you if someone gets into your GitHub account."));
   form.addEventListener("submit", busy(button, "Saving…", () => api("/api/payout", { address: input.value.trim() })));
   return form;
 }
-
 async function showMe() {
   const box = $("account");
+  if (cfg.preview) return box.replaceChildren(el("p", { class: "lead" }, "Repo owners will sign in with GitHub here to collect what their coins have earned. Sign-in opens with launches."));
   let me;
   try {
     me = await api("/api/me");
@@ -88,61 +202,78 @@ async function showMe() {
     return box.replaceChildren(el("p", { class: "error" }, e.message));
   }
   if (!me) {
-    return box.replaceChildren(
-      el("p", { class: "quiet" }, "Sign in to see what your coins have earned. We only read your public profile."),
-      el("p", {}, el("br"), el("a", { class: "button", href: "/auth/login" }, "Sign in with GitHub")));
+    return box.replaceChildren(el("p", { class: "lead" }, "Sign in to see what your coins have earned. We only read your public profile."),
+      el("a", { class: "button", href: "/auth/login" }, "Sign in with GitHub"));
   }
   const p = me.payout;
-  const out = el("button", { class: "plain", type: "button", onclick: async () => { await api("/api/logout", {}); showMe(); } }, "Sign out");
+  const out = el("button", { class: "quiet-button", type: "button", onclick: async () => { await api("/api/logout", {}); showMe(); } }, "Sign out");
   const head = el("div", { class: "row" }, el("p", {}, "Signed in as ", el("b", {}, me.login)), out);
-  if (!me.coins.length) return box.replaceChildren(head, el("p", { class: "quiet" }, "This account hasn't launched a coin yet."));
+  if (!me.coins.length) return box.replaceChildren(head, el("p", { class: "lead" }, "This account hasn't launched a coin yet."), el("a", { class: "button", href: "#/launch" }, "Launch a coin"));
   const rows = me.coins.map((c) => {
     const b = el("button", { type: "button", disabled: !p.current || c.feesWei === "0" }, "Collect");
     b.addEventListener("click", busy(b, "Sending…", () => api("/api/collect", { repoId: c.repoId })));
-    return coinRow(c, b);
+    return el("div", { class: "mine" }, el("div", { class: "who" }, face(c), el("div", {}, el("a", { class: "sym", href: `#/coin/${c.repoId}` }, `$${c.symbol}`), el("span", { class: "sub" }, c.repo))),
+      el("div", { class: "num" }, eth(c.feesWei), el("small", {}, "to collect")), b);
   });
-  box.replaceChildren(head,
-    el("div", { class: "panel" }, rows),
+  const date = (s) => new Date(s * 1000).toLocaleString("en", { weekday: "long", hour: "numeric", minute: "2-digit" });
+  box.replaceChildren(head, el("div", { class: "panel" }, rows),
     el("div", { class: "panel" },
       p.current && el("p", {}, "Fees go to ", el("span", { class: "mono" }, p.current)),
-      p.pending && el("p", {}, el("span", { class: "mono" }, p.pending), ` starts working on ${when(p.readyAt)}.`),
+      p.pending && el("p", {}, el("span", { class: "mono" }, p.pending), ` starts working on ${date(p.readyAt)}.`),
       payoutForm(p)));
 }
 
-$("ticker").addEventListener("input", (e) => {
-  e.target.value = e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, "");
-});
+// ------------------------------------------------------------------ launch box
+$("ticker").addEventListener("input", (e) => { e.target.value = e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ""); });
 $("composer").addEventListener("submit", async (e) => {
   e.preventDefault();
   if (!cfg || cfg.preview) return;
   const t = $("ticker").value;
-  if (t.length < 2) {
-    $("hint").textContent = "Pick a ticker with 2 to 10 letters or numbers.";
-    return $("ticker").focus();
-  }
+  if (t.length < 2) { $("hint").textContent = "Pick a ticker with 2 to 10 letters or numbers."; return $("ticker").focus(); }
   const text = `@${cfg.handle} launch ${t}`;
   try {
     await navigator.clipboard.writeText(text);
     $("hint").textContent = "Copied. Now post it as an issue or a comment on your repo.";
-  } catch {
-    $("hint").textContent = `Copy this: ${text}`;
-  }
+  } catch { $("hint").textContent = `Copy this: ${text}`; }
 });
+
+// ------------------------------------------------------------------ pages
+let view = "";
+function route(first) {
+  const name = location.hash.split("/")[1] || "feed";
+  view = ["feed", "coin", "launch", "collect"].includes(name) ? name : "feed";
+  for (const s of document.querySelectorAll("[data-view]")) s.hidden = s.dataset.view !== view;
+  for (const a of document.querySelectorAll("[data-nav]")) {
+    if (a.dataset.nav === view) a.setAttribute("aria-current", "page");
+    else a.removeAttribute("aria-current");
+  }
+  if (view === "feed") drawFeed();
+  if (view === "coin") drawCoin();
+  if (view === "collect") showMe();
+  if (first !== true) { scrollTo(0, 0); $("main").focus({ preventScroll: true }); }
+}
+for (const b of document.querySelectorAll("[data-sort]")) b.addEventListener("click", () => {
+  sort = b.dataset.sort; shown = 50;
+  for (const x of document.querySelectorAll("[data-sort]")) x.setAttribute("aria-pressed", String(x === b));
+  drawFeed();
+});
+$("search").addEventListener("input", () => { shown = 50; drawFeed(); });
+$("more").addEventListener("click", () => { shown += 50; drawFeed(); });
 
 try {
   cfg = await api("/api/config");
   $("lead").textContent = `@${cfg.handle} launch`;
   if (cfg.preview) {
     $("notice").hidden = false;
-    $("hint").textContent = "This is how a launch will work. Try a ticker.";
     $("copy").textContent = "Opens soon";
     $("copy").disabled = true;
-    $("account").replaceChildren(el("p", { class: "quiet" }, "Repo owners will sign in with GitHub here to collect their fees. Sign-in opens with launches."));
-    $("list").replaceChildren(el("p", { class: "quiet" }, "No coins yet. They'll appear here once launches open."));
-  } else {
-    await Promise.all([showCoins(), showMe()]);
+    $("hint").textContent = "Launches aren't open yet, so the bot won't reply to comments.";
   }
-  if (location.hash.length > 1) document.getElementById(location.hash.slice(1))?.scrollIntoView();
+  addEventListener("hashchange", route);
+  route(true);
+  await loadCoins();
+  if (!cfg.preview) setInterval(() => { if (!document.hidden) loadCoins(); }, 20_000);
 } catch (e) {
-  $("list").replaceChildren(el("p", { class: "error" }, e.message));
+  document.querySelector('[data-view="feed"]').hidden = false;
+  $("feed").replaceChildren(el("li", { class: "empty error" }, e.message));
 }

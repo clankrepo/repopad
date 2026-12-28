@@ -1,5 +1,5 @@
 import {
-  createPublicClient, createWalletClient, erc20Abi, http, parseEventLogs,
+  createPublicClient, createWalletClient, encodeAbiParameters, erc20Abi, http, keccak256, parseEventLogs,
   type Address, type Hex,
 } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
@@ -11,11 +11,21 @@ import type { Store } from "./store.ts";
 export type Coin = {
   repoId: string; accountId: string; repo: string; token: Address; launchedAt: number;
   name: string; symbol: string; feesWei: string;
+  /** Market value of the whole supply in ETH, read from the pool. */
+  capEth: number;
 };
 export type Payout = { current: Address | null; pending: Address | null; readyAt: number };
 
 const ZERO = "0x0000000000000000000000000000000000000000";
+const STATE_VIEW = "0xa3c0c9b65bad0b08107aa264b0f3db444b867a71"; // Uniswap v4 StateView on Base
+const slot0Abi = [{ type: "function", name: "getSlot0", stateMutability: "view", inputs: [{ type: "bytes32" }], outputs: [{ type: "uint160" }, { type: "int24" }, { type: "uint24" }, { type: "uint24" }] }] as const;
 const orNull = (a: Address) => (a === ZERO ? null : a);
+
+/** ETH is always currency0, so the pool's price is coins per ETH. */
+function capEth(slot0: unknown, supply: unknown): number {
+  const root = Array.isArray(slot0) ? Number(slot0[0]) / 2 ** 96 : 0;
+  return root > 0 && typeof supply === "bigint" ? Number(supply) / 1e18 / root ** 2 : 0;
+}
 
 export class Chain {
   readonly pad: Address;
@@ -52,6 +62,24 @@ export class Chain {
     return receipt;
   }
 
+  /** The parts of a Clanker pool's id that are the same for every coin. */
+  private pool: Promise<{ hook: Address; tickSpacing: number }> | null = null;
+  private poolId = async (token: Address) => {
+    this.pool ??= (async () => {
+      const factory = await this.client.readContract({ address: this.pad, abi: padAbi, functionName: "factory" });
+      const [hook, tickSpacing] = await Promise.all([
+        this.client.readContract({ address: factory, abi: factoryAbi, functionName: "hook" }),
+        this.client.readContract({ address: factory, abi: factoryAbi, functionName: "tickSpacing" }),
+      ]);
+      return { hook, tickSpacing };
+    })().catch((e) => { this.pool = null; throw e; });
+    const { hook, tickSpacing } = await this.pool;
+    return keccak256(encodeAbiParameters(
+      [{ type: "address" }, { type: "address" }, { type: "uint24" }, { type: "int24" }, { type: "address" }],
+      [ZERO, token, 0, tickSpacing, hook],
+    ));
+  };
+
   isLaunched = (repoId: number) =>
     this.client.readContract({ address: this.pad, abi: padAbi, functionName: "isLaunched", args: [BigInt(repoId)] });
 
@@ -71,8 +99,7 @@ export class Chain {
   launch(i: { repoId: number; accountId: number; repo: string; name: string; symbol: string; contractURI: string }) {
     return this.inTurn(async (): Promise<Address> => {
       const factory = await this.client.readContract({
-        address: this.pad, abi: [{ type: "function", name: "factory", inputs: [], outputs: [{ type: "address" }], stateMutability: "view" }] as const,
-        functionName: "factory",
+        address: this.pad, abi: padAbi, functionName: "factory",
       });
       const f = { address: factory, abi: factoryAbi } as const;
       const [configVersion, deployer, fee, block] = await Promise.all([
@@ -145,6 +172,13 @@ export class Chain {
         address: this.pad, abi: padAbi, functionName: "latest", args: [offset, 100n],
       });
       if (list.length === 0) break;
+      const ids = await Promise.all(list.map((c) => this.poolId(c.token)));
+      const prices = await this.client.multicall({
+        contracts: list.flatMap((c, i) => [
+          { address: STATE_VIEW, abi: slot0Abi, functionName: "getSlot0", args: [ids[i]!] } as const,
+          { address: c.token, abi: erc20Abi, functionName: "totalSupply" } as const,
+        ]),
+      });
       const meta = await this.client.multicall({
         allowFailure: false,
         contracts: list.flatMap((c) => [
@@ -155,6 +189,7 @@ export class Chain {
       list.forEach((c, n) => out.push({
         repoId: String(c.repoId), accountId: String(c.accountId), repo: c.repo, token: c.token,
         launchedAt: Number(c.launchedAt), name: String(meta[n * 2]), symbol: String(meta[n * 2 + 1]), feesWei: String(fees[n]),
+        capEth: capEth(prices[n * 2]?.result, prices[n * 2 + 1]?.result),
       }));
       if (list.length < 100) break;
     }
