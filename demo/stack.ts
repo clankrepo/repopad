@@ -37,7 +37,7 @@ export async function startStack(o: {
   live?: { github: GitHub; handle: string; repo: string };
 } = {}) {
   const rpcPort = await freePort();
-  const upstream = process.env.BASE_RPC_URL ?? "https://base-rpc.publicnode.com";
+  const upstream = process.env.BASE_RPC_URL ?? "https://mainnet.base.org";
   const anvil = spawn("anvil", ["--fork-url", upstream, "--port", String(rpcPort), "--silent", "--chain-id", "8453"], { stdio: "ignore" });
   const rpc = `http://127.0.0.1:${rpcPort}`;
   const transport = http(rpc, { timeout: 60_000 });

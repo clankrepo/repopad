@@ -1,11 +1,12 @@
 import {
-  createPublicClient, createWalletClient, encodeAbiParameters, erc20Abi, http, keccak256, parseEventLogs,
+  createPublicClient, createWalletClient, encodeAbiParameters, erc20Abi, keccak256, parseEventLogs,
   type Address, type Hex,
 } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { base } from "viem/chains";
 import { factoryAbi, padAbi } from "./abi.ts";
 import { mineSalt } from "./mine.ts";
+import { rpc } from "./rpc.ts";
 import type { Store } from "./store.ts";
 
 export type Coin = {
@@ -35,10 +36,10 @@ export class Chain {
   private cache: { at: number; coins: Promise<Coin[]> } | null = null;
   private queue: Promise<unknown> = Promise.resolve();
 
-  constructor(rpc: string, pad: Address, botKey: Hex, store: Store) {
+  constructor(urls: string, pad: Address, botKey: Hex, store: Store) {
     this.pad = pad;
     this.store = store;
-    const transport = http(rpc, { timeout: 30_000 });
+    const transport = rpc(urls);
     this.client = createPublicClient({ chain: base, transport, pollingInterval: 1_000 });
     this.wallet = createWalletClient({ chain: base, transport, account: privateKeyToAccount(botKey) });
   }

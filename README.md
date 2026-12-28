@@ -28,7 +28,7 @@ Coins still launch only on the local fork, the bot acts in one repo, and its rep
     npm run typecheck && npm test
     npm run test:e2e      # comment → launch → trade → sign in → wait → collect, on a Base fork
     cd contracts && forge test                                   # fork test is skipped without an RPC
-    BASE_RPC_URL=https://base-rpc.publicnode.com forge test --match-contract Fork -vv
+    BASE_RPC_URL=https://mainnet.base.org forge test --match-contract Fork -vv
 
 ## Rules
 
@@ -72,7 +72,7 @@ The bot and the site run either as one long-running server (`npm start`) or on V
 | Setting | What it is |
 |---|---|
 | `SITE_URL` | Public address: `https://www.clankrepo.xyz`. It must match exactly, or sign-in and collecting are refused |
-| `PAD_ADDRESS`, `BASE_RPC_URL` | The deployed contract, and a Base RPC |
+| `PAD_ADDRESS`, `BASE_RPC_URL` | The deployed contract, and one or more Base RPCs separated by commas: if one fails, the next is used |
 | `BOT_PRIVATE_KEY` | The bot wallet. Never the admin wallet |
 | `BOT_HANDLE`, `GITHUB_BOT_TOKEN` | The bot's GitHub name, and a classic token with `notifications` and `public_repo` |
 | `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | GitHub OAuth app, with callback `SITE_URL/auth/callback` |
