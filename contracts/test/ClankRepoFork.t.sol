@@ -72,7 +72,8 @@ contract ClankRepoForkTest is Test {
     ClankRepoPad pad;
     address bot = makeAddr("rc-bot");
     address dev = makeAddr("rc-dev");
-    address treasury = makeAddr("rc-treasury");
+    /// PAD_TREASURY rehearses with the real wallet, which may run smart-wallet code
+    address treasury = vm.envOr("PAD_TREASURY", makeAddr("rc-treasury"));
     address trader = makeAddr("rc-trader");
 
     function setUp() public {
@@ -137,6 +138,15 @@ contract ClankRepoForkTest is Test {
         vm.warp(block.timestamp + 1 days);
         assertEq(pad.pay(i.repoId), forDev);
         assertEq(dev.balance, forDev);
+
+        uint256 owedEth = e.owed(treasury, address(0));
+        uint256 owedWeth = e.owed(treasury, WETH);
+        uint256 ethBefore = treasury.balance;
+        uint256 wethBefore = IERC20(WETH).balanceOf(treasury);
+        if (owedEth != 0) e.claimFor(treasury, address(0));
+        if (owedWeth != 0) e.claimFor(treasury, WETH);
+        assertEq(treasury.balance - ethBefore, owedEth, "treasury got its ETH");
+        assertEq(IERC20(WETH).balanceOf(treasury) - wethBefore, owedWeth, "treasury got its WETH");
     }
 
     function _mine(ClankRepoPad.LaunchInput memory i) internal view returns (bytes32) {
