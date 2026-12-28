@@ -71,7 +71,7 @@ The bot and the site run either as one long-running server (`npm start`) or on V
 
 | Setting | What it is |
 |---|---|
-| `SITE_URL` | Public address, such as `https://example.com`. It must match exactly, or sign-in and collecting are refused |
+| `SITE_URL` | Public address: `https://www.clankrepo.xyz`. It must match exactly, or sign-in and collecting are refused |
 | `PAD_ADDRESS`, `BASE_RPC_URL` | The deployed contract, and a Base RPC |
 | `BOT_PRIVATE_KEY` | The bot wallet. Never the admin wallet |
 | `BOT_HANDLE`, `GITHUB_BOT_TOKEN` | The bot's GitHub name, and a classic token with `notifications` and `public_repo` |
@@ -90,3 +90,8 @@ The bot and the site run either as one long-running server (`npm start`) or on V
 
 Vercel calls `/api/cron` once a minute, which needs a paid plan. Locks in Redis keep runs from overlapping and keep the
 bot and the site from using the wallet at the same moment. Run the Telegram alerts somewhere else.
+
+## Deployed
+
+ClankRepoPad on Base: `0xEB866069b9bF764a62e6a6d0E5c37020Cfc579Ce`, from block 76519713. Limit at deployment: 2 launches
+per UTC day for everyone together. The admin changes it with `setDailyLimit`.

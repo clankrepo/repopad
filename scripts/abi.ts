@@ -6,7 +6,7 @@ const strip = (x: any): any =>
   Array.isArray(x) ? x.map(strip)
     : x && typeof x === "object" ? Object.fromEntries(Object.entries(x).filter(([k]) => k !== "internalType").map(([k, v]) => [k, strip(v)]))
     : x;
-const calls = ["launch", "previewLaunchParams", "isLaunched", "coinOf", "latest", "coinCount", "payoutOf", "requestPayout", "pay", "factory"];
+const calls = ["launch", "previewLaunchParams", "isLaunched", "coinOf", "latest", "coinCount", "payoutOf", "requestPayout", "pay", "factory", "launchesOn", "dailyLimit"];
 const pad = load("ClankRepoPad.sol/ClankRepoPad").filter((x) => x.type === "error" || x.type === "event" || calls.includes(x.name));
 const factory = [
   ...load("ClankRepoFork.t.sol/IFactoryReads"),

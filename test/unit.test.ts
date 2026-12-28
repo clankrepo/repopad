@@ -55,11 +55,12 @@ test("mined salts match CREATE2 and end in cccc", async () => {
 // ------------------------------------------------------------------ the bot against a pretend GitHub over HTTP
 const ada = { id: 501, login: "ada", type: "User" };
 const eve = { id: 666, login: "eve", type: "User" };
-let gh: FakeGitHub, launched: Map<number, string>, calls: { symbol: string; name: string; accountId: number }[], failing: number, stateFile: string;
+let gh: FakeGitHub, launched: Map<number, string>, calls: { symbol: string; name: string; accountId: number }[], failing: number, full: boolean, stateFile: string;
 const chain: Launcher = {
   isLaunched: async (id) => launched.has(id),
   tokenOf: async (id) => launched.get(id)!,
   launchesInLastDay: async (acc) => calls.filter((c) => c.accountId === acc).length,
+  roomToday: async () => !full,
   launch: async (i) => {
     if (failing > 0) { failing--; throw new Error("rpc down"); }
     calls.push(i);
@@ -71,6 +72,7 @@ const newBot = () => new Bot(new GitHub(gh.url, "bot-token"), chain, new FileSto
 before(async () => { gh = await new FakeGitHub().listen(); });
 after(() => gh.close());
 beforeEach(() => {
+  full = false;
   gh.repos.clear(); gh.comments = []; gh.threads = []; gh.openings.clear(); gh.editedNodes.clear(); gh.failReplies = 0;
   launched = new Map(); calls = []; failing = 0;
   stateFile = join(mkdtempSync(join(tmpdir(), "rc-test-")), "bot.json");
@@ -186,6 +188,20 @@ test("one account can't use up everyone's launches", async () => {
   await newBot().tick();
   assert.equal(calls.length, 3);
   assert.match(gh.replies("ada/r4")[0]!, /3 coins a day/);
+});
+test("a full day gets a clear answer, and a new command works the next day", async () => {
+  gh.addRepo(ada, "db", 1);
+  gh.say("ada/db", 1, ada, cmd);
+  full = true;
+  await newBot().tick();
+  await newBot().tick();
+  assert.equal(calls.length, 0);
+  assert.equal(gh.replies("ada/db").length, 1);
+  assert.match(gh.replies("ada/db")[0]!, /00:00 UTC/);
+  full = false;
+  gh.say("ada/db", 1, ada, cmd);
+  await newBot().tick();
+  assert.equal(calls.length, 1);
 });
 test("a deleted repo is dropped, and doesn't block others", async () => {
   gh.say("ada/db", 1, ada, cmd);

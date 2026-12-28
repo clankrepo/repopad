@@ -96,6 +96,17 @@ export class Chain {
     return (await this.readCoins()).filter((c) => c.accountId === String(accountId) && c.launchedAt > since).length;
   }
 
+  /** Whether the pad's limit for this UTC day still has room. The contract enforces it either way. */
+  async roomToday(): Promise<boolean> {
+    const at = { address: this.pad, abi: padAbi } as const;
+    const { timestamp } = await this.client.getBlock();
+    const [used, limit] = await Promise.all([
+      this.client.readContract({ ...at, functionName: "launchesOn", args: [timestamp / 86_400n] }),
+      this.client.readContract({ ...at, functionName: "dailyLimit" }),
+    ]);
+    return Number(used) < Number(limit);
+  }
+
   launch(i: { repoId: number; accountId: number; repo: string; name: string; symbol: string; contractURI: string }) {
     return this.inTurn(async (): Promise<Address> => {
       const factory = await this.client.readContract({

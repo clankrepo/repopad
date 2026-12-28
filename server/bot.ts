@@ -8,6 +8,7 @@ export type Launcher = {
   isLaunched(repoId: number): Promise<boolean>;
   tokenOf(repoId: number): Promise<string>;
   launchesInLastDay(accountId: number): Promise<number>;
+  roomToday(): Promise<boolean>;
   launch(i: { repoId: number; accountId: number; repo: string; name: string; symbol: string; contractURI: string }): Promise<string>;
 };
 type State = { threads: (Mention & { failingSince?: number })[]; done: number[]; tries: Record<string, number> };
@@ -139,6 +140,10 @@ export class Bot {
     }
     if ((await this.chain.launchesInLastDay(repo.owner.id)) >= MAX_LAUNCHES_PER_ACCOUNT_PER_DAY) {
       await say(`Each account can launch ${MAX_LAUNCHES_PER_ACCOUNT_PER_DAY} coins a day. Please try again tomorrow.`);
+      return;
+    }
+    if (!(await this.chain.roomToday())) {
+      await say(`All of today's launches are taken. Post the command again after 00:00 UTC and I'll try then.`);
       return;
     }
     const name = cmd.name ?? repo.name.slice(0, 32);
