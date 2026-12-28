@@ -21,9 +21,11 @@ export function setup(env: NodeJS.ProcessEnv, serverless: boolean) {
   if (!isHex(key) || key.length !== 66) throw new Error("BOT_PRIVATE_KEY isn't a private key");
   if (secret.length < 32) throw new Error("SESSION_SECRET needs at least 32 characters");
 
-  const redis = env.REDIS_REST_URL?.trim();
-  if (serverless && !redis) throw new Error("Set REDIS_REST_URL: a file can't be shared between serverless runs");
-  const store: Store = redis ? new RedisStore(redis, need("REDIS_REST_TOKEN")) : new FileStore(env.STATE_FILE ?? "data/bot.json");
+  // Vercel's Upstash integration sets the KV_ names
+  const redis = (env.REDIS_REST_URL || env.KV_REST_API_URL)?.trim();
+  const redisToken = env.REDIS_REST_URL ? "REDIS_REST_TOKEN" : "KV_REST_API_TOKEN";
+  if (serverless && !redis) throw new Error("Set REDIS_REST_URL or KV_REST_API_URL: a file can't be shared between serverless runs");
+  const store: Store = redis ? new RedisStore(redis, need(redisToken)) : new FileStore(env.STATE_FILE ?? "data/bot.json");
 
   const site = need("SITE_URL").replace(/\/$/, "");
   const handle = need("BOT_HANDLE");

@@ -32,7 +32,7 @@ before(async () => {
     PAD_ADDRESS: s.pad, BOT_PRIVATE_KEY: s.botKey, BASE_RPC_URL: s.rpc, SITE_URL: site, SESSION_SECRET: "s".repeat(40),
     BOT_HANDLE: s.gh.bot.login, GITHUB_BOT_TOKEN: "bot-token", GITHUB_CLIENT_ID: "demo", GITHUB_CLIENT_SECRET: "demo-secret",
     GITHUB_API: s.gh.url, GITHUB_WEB: s.gh.url, AVATARS: s.gh.url, CRON_SECRET: CRON,
-    REDIS_REST_URL: redis.url, REDIS_REST_TOKEN: "redis-token",
+    KV_REST_API_URL: redis.url, KV_REST_API_TOKEN: "redis-token",
   });
 }, { timeout: 90_000 });
 after(() => { server?.closeAllConnections(); server?.close(); redis?.close(); s?.stop(); });

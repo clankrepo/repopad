@@ -77,7 +77,7 @@ The bot and the site run either as one long-running server (`npm start`) or on V
 | `BOT_HANDLE`, `GITHUB_BOT_TOKEN` | The bot's GitHub name, and a classic token with `notifications` and `public_repo` |
 | `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | GitHub OAuth app, with callback `SITE_URL/auth/callback` |
 | `SESSION_SECRET` | 32 or more random characters |
-| `REDIS_REST_URL`, `REDIS_REST_TOKEN` | Upstash Redis. Required on Vercel, optional for `npm start` |
+| `REDIS_REST_URL`, `REDIS_REST_TOKEN` | Upstash Redis. Vercel's Upstash integration sets `KV_REST_API_URL` and `KV_REST_API_TOKEN` instead, which work too. Required on Vercel, optional for `npm start` |
 | `CRON_SECRET` | 32 or more random characters. Vercel only |
 | `TEST_REPO` | Optional: act in this one repo only, and mark replies as tests |
 
