@@ -5,7 +5,7 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { Keypair, PublicKey } from "@solana/web3.js";
+import { Keypair, PublicKey, type Connection } from "@solana/web3.js";
 import * as squads from "@sqds/multisig";
 import { available, solanaFork } from "../demo/solana.ts";
 import { capSol, initialize, raiseFrom } from "../server/launchlab.ts";
@@ -44,6 +44,17 @@ test("a launch stops if StonkFun's settings move, because it wouldn't pay the co
     [{ curve: { ...pricing.curve, supply: "5" } }, "supply"], [{ curve: { ...pricing.curve, cpmmCreatorFeeOn: 1 } }, "curve"], [{ curveRule: {} }, "rule"],
   ] as const) assert.throws(() => raiseFrom({ ...pricing, ...change }), new RegExp(what));
   assert.throws(() => raiseFrom(undefined));
+});
+
+test("without an address of its own, the bot asks StonkFun itself for prices", async (t) => {
+  const asked: string[] = [];
+  t.mock.method(globalThis, "fetch", async (url: string) => { asked.push(url); return new Response("", { status: 503 }); });
+  const rpc = { getAccountInfo: async () => null } as unknown as Connection;
+  const store = new FileStore(join(mkdtempSync(join(tmpdir(), "rc-sol-")), "s.json"));
+  const pad = new StonkPad(rpc, k(1), store, { admin: k(2).publicKey, treasury: k(3).publicKey, dailyLimit: 2, api: undefined });
+  await assert.rejects(pad.launch({ repoId: 1, accountId: 2, repo: "a/b", name: "b", symbol: "BB", contractURI: "", logo: "", description: "" }), /503/);
+  assert.match(asked[0]!, /^https:\/\/stonkfun\.xyz\/api\/public\/v1\/launchlab\/pricing/);
+  assert.equal(await store.read("stonkfun:coins"), null, "nothing is recorded for a launch that never started");
 });
 
 test("shares are 90 and 10, and lose nothing to rounding", () => {

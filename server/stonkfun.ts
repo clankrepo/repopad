@@ -62,7 +62,7 @@ export class StonkPad implements Pad {
 
   constructor(rpc: Connection, bot: Keypair, store: Store, o: { admin: PublicKey; treasury: PublicKey; dailyLimit: number; api?: string }) {
     this.rpc = rpc; this.bot = bot; this.store = store;
-    this.o = { api: "https://stonkfun.xyz/api/public/v1", ...o };
+    this.o = { ...o, api: o.api?.trim() || "https://stonkfun.xyz/api/public/v1" };
   }
 
   // ---------------------------------------------------------------- what the store holds. Written only inside `inTurn`.
