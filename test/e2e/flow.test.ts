@@ -33,7 +33,7 @@ const me = async (cookie: string) => (await (await fetch(`${s.site}/api/me`, { h
 
 test("comment, launch, trade, sign in, wait, collect", { timeout: 150_000 }, async () => {
   s.gh.addRepo(ada, "fastdb", 73);
-  s.gh.say("demo-ada/fastdb", 1, ada, `@${s.gh.bot.login} launch FASTDB`);
+  s.gh.say("demo-ada/fastdb", 1, ada, `@${s.gh.bot.login} launch FASTDB\ndescription: Small and quick\nwebsite: https://fastdb.dev\nx: @fastdb`);
   const asset = "8c8ce705-e76c-4fd7-a082-3a2c3ab163cf";
   const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
   s.gh.assets.set(asset, png);
@@ -47,9 +47,10 @@ test("comment, launch, trade, sign in, wait, collect", { timeout: 150_000 }, asy
   assert.ok(s.gh.replies("demo-ada/fastdb")[0]!.includes(coin.token));
 
   const meta = (await (await fetch(`${s.site}/meta/73`)).json()) as any;
-  assert.equal(meta.external_link, "https://github.com/demo-ada/fastdb");
+  assert.equal(meta.external_link, "https://fastdb.dev/");
+  assert.match(meta.description, /^Small and quick\. The coin of/);
 
-  assert.equal(meta.extensions.website, "https://github.com/demo-ada/fastdb");
+  assert.deepEqual(meta.extensions, { website: "https://fastdb.dev/", twitter: "https://x.com/fastdb" });
   assert.match(meta.image, /\/u\/501$/);
   const toad = (await (await fetch(`${s.site}/meta/75`)).json()) as any;
   assert.equal(toad.image, `${s.site}/logo/75`);
@@ -103,7 +104,7 @@ test("the same on Pons, with its own wallet address", { timeout: 150_000 }, asyn
   const asset = "11111111-e76c-4fd7-a082-3a2c3ab163cf";
   s.gh.assets.set(asset, Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64"));
   s.gh.addRepo(lin, "queue", 81);
-  s.gh.say("demo-lin/queue", 1, lin, `@${s.gh.bot.login} launch QUEUE Tiny Queue on pons\n![x](https://github.com/user-attachments/assets/${asset})`);
+  s.gh.say("demo-lin/queue", 1, lin, `@${s.gh.bot.login} launch QUEUE Tiny Queue on pons\n![x](https://github.com/user-attachments/assets/${asset})\ndescription: ${"d".repeat(200)}\nwebsite: https://queue.dev/${"q".repeat(180)}\nx: @queue\ntelegram: @queuechat`); // the longest it can get
   await s.bot.tick();
   const coin = (await s.chain.get("pons")!.coins()).find((c) => c.repoId === "81")!;
   assert.ok(coin, s.gh.replies("demo-lin/queue").join());

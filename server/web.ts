@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { savedAbout } from "./about.ts";
 import type { Feed } from "./feed.ts";
 import { brief } from "./log.ts";
 import type { Launchpads } from "./launchpads.ts";
@@ -118,12 +119,13 @@ export function handler(chain: Launchpads, feed: Feed, store: Store, logos: Logo
     if (meta) {
       const c = (await chain.coins()).find((x) => x.repoId === meta[1]) ?? (await chain.planned(meta[1]!));
       if (!c) throw new Refuse(404, "No coin for this repo.");
-      const [about, plan] = await Promise.all([feed.about(c.repoId), chain.planned(c.repoId)]);
-      const links = { website: `https://github.com/${c.repo}` };
+      const [facts, plan, all] = await Promise.all([feed.about(c.repoId), chain.planned(c.repoId), savedAbout(store)]);
+      const own = all[c.repoId] ?? {}, repo = `https://github.com/${c.repo}`;
+      const links = { website: own.website ?? repo, ...(own.x ? { twitter: own.x } : {}), ...(own.telegram ? { telegram: own.telegram } : {}) };
       return json({
         name: c.name, symbol: c.symbol, image: (await logos.ids()).has(c.repoId) ? `${cfg.site}/logo/${c.repoId}` : `${cfg.avatars}/u/${c.accountId}`,
-        description: about === null && plan?.description ? plan.description : describe(c.repo, about),
-        external_link: `https://github.com/${c.repo}`, external_url: `https://github.com/${c.repo}`, // Clanker's word for it, then Solana's
+        description: !own.description && facts === null && plan?.description ? plan.description : describe(c.repo, own.description ?? facts),
+        external_link: links.website, external_url: links.website, // Clanker's word for it, then Solana's
         extensions: links, properties: { links }, // where StonkFun looks
       }, SHARED);
     }

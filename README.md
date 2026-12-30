@@ -44,6 +44,16 @@ Coins still launch only on local forks, the bot acts in one repo, and its replie
 - The ClankRepo account can launch from its own repos too. The bot checks those directly, because GitHub never notifies an account about its own words.
 - One coin per repo across all launchpads, keyed by GitHub's permanent repo id. The bot enforces this, because the launchpads can't see each other. The name and ticker can't be changed.
 - A picture attached after the command (PNG, JPG, GIF or WebP, up to 2 MB and 4096 pixels a side) becomes the logo. The bot stores a copy. Without one, the owner's GitHub picture is used.
+- The owner can add a description (up to 200 characters) and links on their own lines under the command:
+
+      @ClankRepo launch FASTDB Fast DB on stonkfun
+      description: A key-value store that fits in one file
+      website: https://fastdb.dev
+      x: @fastdb
+      telegram: @fastdbchat
+
+  Without them, the repo's GitHub description and address are used. Nobody checks these links. On Pons they go in the description, because
+  its page always links to the repo. If one can't be read, the bot says so and launches nothing.
 - The day's launches are shared: all launchpads together get no more than the highest single daily limit.
 - 2% trade fee on Clanker and Pons. On Clanker, after its cut: 70% repo owner, 20% holders with at least 0.1% of supply, 10% treasury. On Pons, after its cut (0.3% of each trade): 90% repo owner, 10% treasury. Pons has no way to split a share off to holders.
 - On StonkFun a trade costs 1.25%, and StonkFun passes 0.5% of the trade on to the coin's creator: 90% repo owner, 10% treasury.

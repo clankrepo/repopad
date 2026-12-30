@@ -1,3 +1,4 @@
+import { saveAbout } from "./about.ts";
 import { parseCommand } from "./command.ts";
 import { GitHubError, type Comment, type GitHub, type Mention } from "./github.ts";
 import { BadLogo, type Logos } from "./logo.ts";
@@ -195,9 +196,14 @@ export class Bot {
       await say(e.message);
       return;
     }
+    const about = cmd.about ?? {};
+    await saveAbout(this.store, repo.id, about);
+    let description = describe(repo.full_name, about.description ?? repo.description);
+    // Pons has no place for links of the owner's own, so they go in the text
+    if (cmd.pad === "pons") description = [description, about.website, about.x, about.telegram].filter(Boolean).join(" ");
     const token = await at.launch({
       repoId: repo.id, accountId: repo.owner.id, repo: repo.full_name, name, symbol: cmd.symbol,
-      contractURI: `${this.o.site}/meta/${repo.id}`, description: describe(repo.full_name, repo.description),
+      contractURI: `${this.o.site}/meta/${repo.id}`, description,
       logo: cmd.image ? `${this.o.site}/logo/${repo.id}` : `${this.o.avatars}/u/${repo.owner.id}`,
     });
     this.o.log?.(`launched ${cmd.symbol} for ${repo.full_name}: ${token}`);

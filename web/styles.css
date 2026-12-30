@@ -86,6 +86,7 @@ input::placeholder{color:var(--soft)}
 .where b{display:block;color:var(--ink);font-size:17px}
 .where label:hover span{border-color:var(--soft)}.where input:checked+span{border-color:var(--ink);background:var(--bg)}
 .where input:focus-visible+span{outline:2px solid var(--ink);outline-offset:3px}
+.extras{grid-column:1/-1}.extras summary{cursor:pointer;font-weight:600;width:fit-content;padding-block:4px}.extras label{display:block;margin:14px 0 6px;font-size:14px}.extras input{width:100%;background:var(--bg)}
 .steps{display:grid;grid-template-columns:repeat(3,1fr);gap:28px;margin-top:40px;counter-reset:s}
 .steps li{color:var(--soft);counter-increment:s}.steps b{display:block;color:var(--ink);font-size:17px;margin-bottom:4px}
 .steps b::before{content:counter(s) ". "}

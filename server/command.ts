@@ -1,8 +1,9 @@
-// Reads "@bot launch TICKER [Optional name] [on pons | on stonkfun]", and a picture attached after it, out of a GitHub comment.
+// Reads "@bot launch TICKER [Optional name] [on pons | on stonkfun]", and a picture and details added under it, out of a GitHub comment.
 
+import { readAbout, type About } from "./about.ts";
 import type { PadId } from "./pads.ts";
 
-export type Command = { kind: "launch"; pad: PadId; symbol: string; name?: string; image?: string } | { kind: "invalid"; reason: string };
+export type Command = { kind: "launch"; pad: PadId; symbol: string; name?: string; image?: string; about?: About } | { kind: "invalid"; reason: string };
 
 // Tickers people would mistake for the real asset.
 const RESERVED = new Set(
@@ -63,7 +64,9 @@ export function parseCommand(body: string, bot: string): Command | null {
     if (pictures.length && !image) {
       return { kind: "invalid", reason: "I can only use a picture attached to the comment itself. Drop the image into the comment box on GitHub." };
     }
-    const logo = image ? { image } : {};
+    const about = readAbout(lines.slice(n + 1).map((l) => l.replace(IMAGES, " ").trim()));
+    if (typeof about === "string") return { kind: "invalid", reason: about };
+    const logo = { ...(image ? { image } : {}), ...(Object.keys(about).length ? { about } : {}) };
     const name = rest.join(" ").replace(/^["“]|["”]$/g, "").trim();
     if (!name) return { kind: "launch", pad, symbol, ...logo };
     if (NEAR_MISS.some((x) => x.test(name))) {

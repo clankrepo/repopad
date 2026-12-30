@@ -151,7 +151,7 @@ function drawCoin() {
   });
   $("coin").replaceChildren(back, el("div", { class: "big", hue: hue(c) },
     el("div", { class: "title" }, face(c), el("h1", {}, `$${c.symbol}`)),
-    el("p", { class: "about" }, f?.description || `The coin of ${repoOf(c)}.`),
+    el("p", { class: "about" }, c.own?.description || f?.description || `The coin of ${repoOf(c)}.`),
     ridge(c), f?.weeks?.some(Boolean) && el("div", { class: "scale" }, el("span", {}, "A year ago"), el("span", {}, "Commits a week"), el("span", {}, "Now"))),
     el("dl", { class: "facts" },
       fact("Value", value(c)), fact("Launched on", padOf(c).name), d && fact("24 hours", d.text, d.tone),
@@ -160,6 +160,7 @@ function drawCoin() {
       f?.stars != null && fact("Stars", short.format(f.stars)), !cfg.preview && fact("Owner's uncollected fees", units(c.fees, padOf(c)))),
     el("div", { class: "actions" }, tradeLink(c, cfg.preview ? "Trading opens soon" : `Trade on ${padOf(c).name}`),
       !cfg.preview && !f?.gone && el("a", { class: "button quiet-button", href: `https://github.com/${repoOf(c)}`, target: "_blank", rel: "noopener" }, "See the repo"),
+      ...[["website", "Website"], ["x", "X"], ["telegram", "Telegram"]].map(([k, label]) => /^https:\/\//.test(c.own?.[k] ?? "") && el("a", { class: "button quiet-button", href: c.own[k], target: "_blank", rel: "noopener noreferrer nofollow ugc" }, label)),
       !cfg.preview && copy, !cfg.preview && el("a", { class: "address", href: `${padOf(c).explorer}/token/${c.token}`, target: "_blank", rel: "noopener" }, c.token),
       cfg.preview && el("p", { class: "soft" }, "This is a made-up example, not a real repo or coin.")));
 }
@@ -254,7 +255,8 @@ $("composer").addEventListener("submit", async (e) => {
   if (!cfg || cfg.preview) return;
   const t = $("ticker").value;
   if (t.length < 2) { $("hint").textContent = "Pick a ticker with 2 to 10 letters or numbers."; return $("ticker").focus(); }
-  const text = `@${cfg.handle} launch ${t}${picked() === "clanker" ? "" : ` on ${picked()}`}`;
+  const extra = ["description", "website", "x", "telegram"].map((k) => [k, $(`add-${k}`).value.replace(/\s+/g, " ").trim()]).filter(([, v]) => v).map(([k, v]) => `\n${k}: ${v}`).join("");
+  const text = `@${cfg.handle} launch ${t}${picked() === "clanker" ? "" : ` on ${picked()}`}${extra}`;
   try {
     await navigator.clipboard.writeText(text);
     $("hint").textContent = "Copied. Now post it as an issue or a comment on your repo.";

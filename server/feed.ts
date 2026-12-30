@@ -1,5 +1,6 @@
 // What the home page shows: every coin with its repo's activity (from GitHub) and its market (from DexScreener, or
 // straight from the pool). GitHub is only asked by `refresh`, on the bot's schedule, so visitors can't use up its limit.
+import { savedAbout, type About } from "./about.ts";
 import type { Coin } from "./chain.ts";
 import { GitHubError, type GitHub } from "./github.ts";
 import type { Logos } from "./logo.ts";
@@ -18,7 +19,9 @@ export type RepoFacts = {
 export type Market = { usd: number | null; change24h: number | null; volume24h: number | null };
 export type FeedItem = Coin & { facts: RepoFacts | null; market: Market | null; logo: boolean;
   /** Left out of the home page. Its own page still works. */
-  hidden?: boolean };
+  hidden?: boolean;
+  /** What the owner added when launching. */
+  own?: About };
 
 const STALE = 30 * 60_000;
 const PER_RUN = 40; // two GitHub calls each
@@ -87,9 +90,9 @@ export class Feed {
   }
 
   private async build(): Promise<FeedItem[]> {
-    const [coins, facts, logos] = await Promise.all([this.chain.coins(), this.saved(), this.logos.ids()]);
+    const [coins, facts, logos, about] = await Promise.all([this.chain.coins(), this.saved(), this.logos.ids(), savedAbout(this.store)]);
     const markets = await this.markets(coins.slice(0, 300));
-    return coins.map((c) => ({ ...c, facts: facts[c.repoId] ?? null, market: markets.get(c.token.toLowerCase()) ?? null, logo: logos.has(c.repoId), ...(this.hidden.has(c.repoId) ? { hidden: true } : {}) }));
+    return coins.map((c) => ({ ...c, facts: facts[c.repoId] ?? null, market: markets.get(c.token.toLowerCase()) ?? null, logo: logos.has(c.repoId), ...(this.hidden.has(c.repoId) ? { hidden: true } : {}), ...(about[c.repoId] ? { own: about[c.repoId] } : {}) }));
   }
 
   /** The feed still works without prices, so a DexScreener problem is never an error for visitors. */

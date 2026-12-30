@@ -52,6 +52,13 @@
         <label><input type="radio" name="pad" value="pons"><span><b>Pons</b>Robinhood Chain</span></label>
         <label><input type="radio" name="pad" value="stonkfun"><span><b>StonkFun</b>Solana</span></label>
       </fieldset>
+      <details class="extras">
+        <summary>Add a description or links (optional)</summary>
+        <label for="add-description">Description</label><input id="add-description" maxlength="200" placeholder="Uses your repo's own if you leave it out" autocomplete="off">
+        <label for="add-website">Website</label><input id="add-website" maxlength="200" placeholder="https://example.com" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false">
+        <label for="add-x">X</label><input id="add-x" maxlength="60" placeholder="@name" autocomplete="off" autocapitalize="off" spellcheck="false">
+        <label for="add-telegram">Telegram</label><input id="add-telegram" maxlength="60" placeholder="@name" autocomplete="off" autocapitalize="off" spellcheck="false">
+      </details>
       <p id="hint" role="status">Then post it as an issue or a comment on a public repo you own.</p>
     </form>
     <ol class="steps">
@@ -93,7 +100,7 @@
       <li>Any age, with code in them, and not a fork</li>
       <li>Only a few coins can launch each day, first come, first served. The count resets at 00:00 UTC</li>
       <li>To set the coin's logo, attach a picture under the command, up to 2 MB. Without one, it uses your GitHub profile picture</li>
-      <li>One coin per repo, whichever launchpad you pick. The name, ticker and logo can't be changed later</li>
+      <li>One coin per repo, whichever launchpad you pick. The name, ticker, logo, description and links can't be changed later</li>
     </ul>
   </section>
 

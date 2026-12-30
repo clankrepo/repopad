@@ -48,6 +48,21 @@ test("a coin's description starts with the repo's own", () => {
   assert.equal(describe("a/b", "Really?"), `Really? ${end}`);
   assert.ok(describe("a/b", "x".repeat(999)).length < 270);
 });
+test("reads a description and links under the command", () => {
+  const about = (s: string) => (p(`@clankrepo launch TOAD\n${s}`) as any).about;
+  assert.deepEqual(about(`Description:  A  toad\n\n![x](${AT})\n- **Website:** toad.dev\nX: @toad_\ntelegram: https://t.me/toadchat/`),
+    { description: "A toad", website: "https://toad.dev/", x: "https://x.com/toad_", telegram: "https://t.me/toadchat" });
+  assert.deepEqual(about("twitter: https://twitter.com/toad?s=20\ntg: t.me/+AbCdEfGh12\nsite: <https://a.b.dev/x?y=1>"),
+    { x: "https://x.com/toad", telegram: "https://t.me/+AbCdEfGh12", website: "https://a.b.dev/x?y=1" });
+  assert.equal(about("x: https://x.com/i/communities/123").x, "https://x.com/i/communities/123");
+  assert.equal(about("Thanks!\nThis is only a test: ignore it\nwebsite:"), undefined);
+  assert.equal(about("> website: https://quoted.dev"), undefined);
+  assert.equal((p("description: before\n@clankrepo launch TOAD") as any).about, undefined);
+  for (const s of [
+    "website: http://toad.dev", "website: javascript:alert(1)", "website: https://a@evil.dev", "website: soon", "website: https://127.0.0.1", "website: https://toad.dev:8080",
+    `website: https://toad.dev/${"a".repeat(200)}`, "x: https://evil.dev/toad", "x: https://x.com/toad/status/1", "x: a b", "telegram: https://t.me.evil.dev/toad", "telegram: ab", `description: ${"a".repeat(201)}`,
+  ]) assert.equal(p(`@clankrepo launch TOAD\n${s}`)?.kind, "invalid", s);
+});
 test("ignores talk about the command", () => {
   for (const s of [
     "", "launch FASTDB", "@clankrepo hello", "@clankrepo launcher X", "@clankrepo2 launch FASTDB",
@@ -79,6 +94,7 @@ test("hostile text is read quickly", () => {
   for (const x of ["![", "<img ", "![a](", "<img src=", "![a](b(", "<img src="]) p(`@clankrepo launch TOAD ${x.repeat(65_000 / x.length)}`);
   p(`@clankrepo launch TOAD <img ${" ".repeat(65_000)}`); p(`@clankrepo launch TOAD <img ${" src=".repeat(13_000)}>`);
   p(`@clankrepo launch TOAD${" ".repeat(65_000)}x on${" ".repeat(65_000)}x`); p(`@clankrepo launch TOAD ${"on ".repeat(21_000)}`);
+  for (const x of ["/", "?#", "a.", "- ", "* "]) for (const f of ["x: ", "website: ", "tg: t.me/", "description: ", ""]) p(`@clankrepo launch TOAD\n${f}${x.repeat(65_000 / x.length)}z`);
   assert.ok(Date.now() - t < 1500, `${Date.now() - t} ms`);
 });
 const png = (w: number, h: number) => {
@@ -311,6 +327,21 @@ test("the bot's account can launch from its own repo, but nothing said before th
   for (let i = 0; i < 3; i++) await newBot().tick();
   assert.deepEqual(calls.map((c) => [c.symbol, c.name]), [["COOLCAT", "Cool Cat"]]);
   assert.equal(gh.comments.filter((c) => c.repo === "ClankRepo/mine" && /is live/.test(c.body)).length, 1);
+});
+test("details reach the launch, and a failed launch's don't stay", async () => {
+  const saved = async () => JSON.parse((await new FileStore(stateFile).read("about")) ?? "{}");
+  gh.say("ada/db", 1, ada, "@clankrepo launch FASTDB on pons\ndescription: Quick\nx: @fast");
+  failing = 9;
+  await newBot().tick();
+  assert.deepEqual(await saved(), { 1: { description: "Quick", x: "https://x.com/fast" } });
+  failing = 0;
+  await newBot().tick();
+  assert.equal(calls[0]!.description, "Quick. The coin of github.com/ada/db, launched by the repo's owner. https://x.com/fast");
+  gh.addRepo(ada, "two", 2);
+  await (await import("../server/about.ts")).saveAbout(new FileStore(stateFile), 2, { x: "https://x.com/old" });
+  gh.say("ada/two", 1, ada, "@clankrepo launch TWO");
+  await newBot().tick();
+  assert.deepEqual((await saved())[2], {});
 });
 test("on pons goes to Pons, with a full logo address, and says so", async () => {
   gh.addRepo(ada, "db", 1); gh.assets.set(ASSET, png(64, 64)); gh.addRepo(ada, "two", 2);
