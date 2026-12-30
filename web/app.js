@@ -225,9 +225,9 @@ function collectPanels({ pad, payout: p, coins: list }) {
   const rows = list.map((c) => {
     const b = el("button", { type: "button", disabled: !p.current || !!c.waiting || BigInt(c.fees) < BigInt(at.min ?? 1) }, "Collect");
     b.addEventListener("click", busy(b, pad === "stonkfun" ? "Starting…" : "Sending…", () => api("/api/collect", { pad, repoId: c.repoId })));
-    return el("div", { class: "mine" }, el("div", { class: "who" }, face(c), el("div", {}, el("a", { class: "sym", href: `#/coin/${c.repoId}` }, `$${c.symbol}`), el("span", { class: "sub" }, c.repo),
-      c.waiting && el("span", { class: "sub" }, `${units(c.waiting.amount, at)} is on its way to ${c.waiting.to.slice(0, 4)}…${c.waiting.to.slice(-4)}. It arrives ${c.waiting.readyAt * 1000 > Date.now() ? `after ${date(c.waiting.readyAt)}` : "in a few minutes"}.`))),
-      el("div", { class: "num" }, units(c.fees, at), el("small", {}, "to collect")), b);
+    return el("div", { class: "mine" }, el("div", { class: "who" }, face(c), el("div", {}, el("a", { class: "sym", href: `#/coin/${c.repoId}` }, `$${c.symbol}`), el("span", { class: "sub" }, c.repo))),
+      el("div", { class: "num" }, units(c.fees, at), el("small", {}, "to collect")), b,
+      c.waiting && el("p", { class: "soft way" }, `${units(c.waiting.amount, at)} is on its way to ${c.waiting.to.slice(0, 4)}…${c.waiting.to.slice(-4)}. It arrives ${c.waiting.readyAt * 1000 > Date.now() ? `after ${date(c.waiting.readyAt)}` : "in a few minutes"}.`));
   });
   return [
     el("div", { class: "panel" }, rows, pad === "pons" && el("p", { class: "soft" }, "Pons pays fees out in batches, so new trades can take a while to show up here."),

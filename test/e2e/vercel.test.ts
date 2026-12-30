@@ -3,13 +3,14 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { after, before, test } from "node:test";
+import { Keypair } from "@solana/web3.js";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { fakeRedis } from "../../demo/fake-redis.ts";
 import { startStack } from "../../demo/stack.ts";
 
 const OUT = new URL("../../.vercel/output/", import.meta.url);
 const CRON = "c".repeat(40);
-let s: Awaited<ReturnType<typeof startStack>>, redis: Awaited<ReturnType<typeof fakeRedis>>, server: Server, site: string;
+let s: Awaited<ReturnType<typeof startStack>>, redis: Awaited<ReturnType<typeof fakeRedis>>, server: Server, solana: Server, site: string;
 const ada = { id: 501, login: "demo-ada", type: "User" };
 
 before(async () => {
@@ -27,15 +28,25 @@ before(async () => {
     copies[n++ % 2](req, res);
   });
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  // a Solana where nothing exists yet
+  solana = createServer(async (req, res) => {
+    let text = "";
+    for await (const part of req) text += part;
+    res.setHeader("content-type", "application/json");
+    res.end(JSON.stringify({ jsonrpc: "2.0", id: JSON.parse(text).id, result: { context: { slot: 1 }, value: null } }));
+  });
+  await new Promise<void>((r) => solana.listen(0, "127.0.0.1", r));
   site = `http://localhost:${(server.address() as { port: number }).port}`;
   Object.assign(process.env, {
     PAD_ADDRESS: s.pad, PONS_PAD_ADDRESS: s.ponsPad, PONS_RPC_URL: s.ponsRpc, BOT_PRIVATE_KEY: s.botKey, BASE_RPC_URL: s.rpc, SITE_URL: site, SESSION_SECRET: "s".repeat(40),
     BOT_HANDLE: s.gh.bot.login, GITHUB_BOT_TOKEN: "bot-token", GITHUB_CLIENT_ID: "demo", GITHUB_CLIENT_SECRET: "demo-secret",
     GITHUB_API: s.gh.url, GITHUB_WEB: s.gh.url, AVATARS: s.gh.url, CRON_SECRET: CRON,
+    SOLANA_BOT_KEY: JSON.stringify([...Keypair.generate().secretKey]), SOLANA_ADMIN: Keypair.generate().publicKey.toBase58(),
+    SOLANA_TREASURY: Keypair.generate().publicKey.toBase58(), SOLANA_RPC_URL: `http://127.0.0.1:${(solana.address() as { port: number }).port}`,
     KV_REST_API_URL: redis.url, KV_REST_API_TOKEN: "redis-token",
   });
 }, { timeout: 90_000 });
-after(() => { server?.closeAllConnections(); server?.close(); redis?.close(); s?.stop(); });
+after(() => { server?.closeAllConnections(); server?.close(); solana?.closeAllConnections(); solana?.close(); redis?.close(); s?.stop(); });
 
 const cron = async (auth?: string) => {
   const r = await fetch(`${site}/api/cron`, { headers: auth ? { authorization: auth } : {} });
@@ -55,6 +66,7 @@ test("cron is private, never overlaps, and the site works across machines", { ti
   for (const n of ["fastdb", "tinyqueue"]) assert.equal(s.gh.replies(`demo-ada/${n}`).length, 1);
   assert.equal((await cron(`Bearer ${CRON}`)).body.ran, true, "the lock was released");
 
+  assert.deepEqual(Object.keys(((await (await fetch(`${site}/api/config`)).json()) as any).pads), ["clanker", "pons", "stonkfun"]);
   const r = await fetch(`${site}/api/coins`);
   assert.match(r.headers.get("cache-control")!, /s-maxage=10/);
   assert.equal(((await r.json()) as any[]).length, 2);

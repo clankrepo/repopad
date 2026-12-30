@@ -98,6 +98,7 @@ input::placeholder{color:var(--soft)}
 .field{display:flex;flex-wrap:wrap;gap:12px;margin-top:10px}.field input{flex:1 1 300px;width:auto;min-width:0;font-family:Mono,monospace;background:var(--bg)}
 .row{display:flex;flex-wrap:wrap;gap:8px 20px;align-items:center;justify-content:space-between;margin-top:20px}
 .mine{display:flex;flex-wrap:wrap;gap:12px 20px;align-items:center;padding-block:14px}.mine+.mine{border-top:1px solid var(--line)}.mine .who{flex:1 1 220px}
+.mine .way{flex-basis:100%;margin:0}
 .error{color:var(--down);margin-top:12px}.mono{font-family:Mono,monospace;font-size:14px;overflow-wrap:anywhere}
 .lead{color:var(--soft);margin:12px 0 24px;max-width:56ch}
 footer{color:var(--soft);font-size:14px;padding-block:32px 40px;display:flex;flex-wrap:wrap;gap:4px 28px}

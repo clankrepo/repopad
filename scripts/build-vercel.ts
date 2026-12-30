@@ -18,7 +18,9 @@ await build({
   outfile: new URL("index.mjs", fn).pathname.replace(/^\/([A-Za-z]:)/, "$1"),
   bundle: true, platform: "node", target: "node22", format: "esm", minify: false, legalComments: "none",
   define: { "process.env.PREVIEW": JSON.stringify(preview ? "1" : "") },
-  banner: { js: 'import { createRequire } from "node:module"; const require = createRequire(import.meta.url);' },
+  // older packages expect these three
+  banner: { js: 'import { createRequire } from "node:module"; import { fileURLToPath as pathOf_ } from "node:url"; ' +
+    'const require = createRequire(import.meta.url), __filename = pathOf_(import.meta.url), __dirname = pathOf_(new URL(".", import.meta.url));' },
 });
 writeFileSync(new URL(".vc-config.json", fn), JSON.stringify({
   runtime: "nodejs22.x", handler: "index.mjs", launcherType: "Nodejs", shouldAddHelpers: false, maxDuration: MAX_SECONDS,
