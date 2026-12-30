@@ -10,8 +10,8 @@ A repo owner posts one GitHub comment, and the bot launches the repo's coin on C
 
 No wallet is needed to launch. Fees wait on-chain under the owner's GitHub account until they sign in and add an address.
 
-**Status:** live on Base at https://www.clankrepo.xyz since 2026-12-28. Pons has launched
-its first coin and is paused until the bot has more ETH there. StonkFun went live on 2026-12-30
+**Status:** live on Base at https://www.clankrepo.xyz since 2026-12-28. Pons went
+live on 2026-12-30. StonkFun went live on 2026-12-30
 with a test coin; no fees have been collected through it yet. Not independently audited.
 
 ## Run it
