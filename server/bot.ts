@@ -9,7 +9,7 @@ import type { Store } from "./store.ts";
 import { judge, MAX_LAUNCHES_PER_ACCOUNT_PER_DAY } from "./rules.ts";
 
 export type Launcher = {
-  find(repoId: number): Promise<{ pad: PadId; token: string } | null>;
+  find(repoId: number, wanted?: PadId): Promise<{ pad: PadId; token: string } | null>;
   launchesInLastDay(accountId: number): Promise<number>;
   roomToday(pad: PadId): Promise<boolean>;
   /** undefined if this launchpad isn't switched on. */
@@ -160,7 +160,7 @@ export class Bot {
       return;
     }
     if (!cmd) return;
-    const coin = await this.chain.find(repo.id);
+    const coin = await this.chain.find(repo.id, cmd.kind === "launch" ? cmd.pad : undefined);
     if (coin) {
       await say(`This repo already has its coin${this.o.testRepo ? "." : `: ${PADS[coin.pad].trade}${coin.token}`}`);
       return;
@@ -215,7 +215,7 @@ export class Bot {
       `**$${cmd.symbol} is live on ${cmd.pad === "clanker" ? network : `${padName}, on ${network}`}.** ${trade}${token}\n\nToken: \`${token}\`\n\n` +
         (cmd.pad === "stonkfun" ? "Its StonkFun page can take a few minutes to appear.\n\n" : "") +
         `Your share of trading fees builds up under your GitHub account. Collect it at ${this.o.site}/#/collect\n\n` +
-        `See it in the feed: ${this.o.site}/#/coin/${repo.id}`,
+        `See it in the feed: ${this.o.site}/#/coin/${repo.id}/${cmd.pad}`,
     );
   }
 

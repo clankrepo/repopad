@@ -50,7 +50,7 @@ export function setup(env: NodeJS.ProcessEnv, serverless: boolean) {
     if (admin.equals(bot.publicKey)) throw new Error("SOLANA_ADMIN must not be the bot");
     pads.push(new StonkPad(solanaRpc(need("SOLANA_RPC_URL")), bot, store, { admin, treasury, dailyLimit, api: env.STONKFUN_API }));
   }
-  const chain = new Launchpads(pads, env.SET_ASIDE);
+  const chain = new Launchpads(pads, env.SET_ASIDE, env.EXTRA_LAUNCH);
   const avatars = env.AVATARS ?? "https://avatars.githubusercontent.com";
   const gh = new GitHub(api, need("GITHUB_BOT_TOKEN"));
   const web = env.GITHUB_WEB ?? "https://github.com";

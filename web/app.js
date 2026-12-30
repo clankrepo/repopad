@@ -103,10 +103,10 @@ const tradeLink = (c, label = "Trade") => cfg.preview
 
 function feedRow(c) {
   const d = change(c);
-  const fresh = seen && !seen.has(c.repoId);
+  const fresh = seen && !seen.has(c.token);
   return el("li", { class: fresh ? "coin fresh" : "coin", hue: hue(c) },
     el("div", { class: "who" }, face(c), el("div", {},
-      el("a", { class: "sym", href: `#/coin/${c.repoId}` }, `$${c.symbol}`),
+      el("a", { class: "sym", href: `#/coin/${c.repoId}/${c.pad}` }, `$${c.symbol}`),
       el("span", { class: "sub" }, repoOf(c)),
       el("span", { class: "sub" }, c.facts?.language && [el("i", { class: "dot" }), `${c.facts.language}, `], cfg.preview ? `example on ${padOf(c).name}` : `${ago(c.launchedAt * 1000)} on ${padOf(c).name}`))),
     ridge(c),
@@ -122,7 +122,7 @@ function drawFeed() {
     : [q ? el("li", { class: "empty" }, `Nothing matches "${q}".`)
       : el("li", { class: "empty" }, el("p", {}, "No coins yet. The first repo owner to launch will be at the top of this page."), el("a", { class: "button", href: "#/launch" }, "Launch a coin"))]));
   $("more").hidden = list.length <= shown;
-  seen = new Set(coins.map((c) => c.repoId));
+  seen = new Set(coins.map((c) => c.token));
 }
 async function loadCoins() {
   try {
@@ -140,7 +140,8 @@ async function loadCoins() {
 
 // ------------------------------------------------------------------ one coin
 function drawCoin() {
-  const c = coins?.find((x) => x.repoId === location.hash.split("/")[2]);
+  const [, , id, pad] = location.hash.split("/"), these = coins?.filter((x) => x.repoId === id) ?? [];
+  const c = these.find((x) => x.pad === pad) ?? these[0];
   const back = el("a", { class: "back-link", href: "#/" }, "Back to all coins");
   if (!c) return $("coin").replaceChildren(back, el("p", { class: "empty" }, coins ? "There's no coin for this repo." : "Loading…"));
   const d = change(c), f = c.facts;
@@ -227,7 +228,7 @@ function collectPanels({ pad, payout: p, coins: list }) {
   const rows = list.map((c) => {
     const b = el("button", { type: "button", disabled: !p.current || !!c.waiting || BigInt(c.fees) < BigInt(at.min ?? 1) }, "Collect");
     b.addEventListener("click", busy(b, pad === "stonkfun" ? "Starting…" : "Sending…", () => api("/api/collect", { pad, repoId: c.repoId })));
-    return el("div", { class: "mine" }, el("div", { class: "who" }, face(c), el("div", {}, el("a", { class: "sym", href: `#/coin/${c.repoId}` }, `$${c.symbol}`), el("span", { class: "sub" }, c.repo))),
+    return el("div", { class: "mine" }, el("div", { class: "who" }, face(c), el("div", {}, el("a", { class: "sym", href: `#/coin/${c.repoId}/${c.pad}` }, `$${c.symbol}`), el("span", { class: "sub" }, c.repo))),
       el("div", { class: "num" }, units(c.fees, at), el("small", {}, "to collect")), b,
       c.waiting && el("p", { class: "soft way" }, `${units(c.waiting.amount, at)} is on its way to ${c.waiting.to.slice(0, 4)}…${c.waiting.to.slice(-4)}. It arrives ${c.waiting.readyAt * 1000 > Date.now() ? `after ${date(c.waiting.readyAt)}` : "in a few minutes"}.`));
   });
