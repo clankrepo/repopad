@@ -12,4 +12,4 @@ jobs:
         with: { node-version: 24, cache: npm }
       - run: npm ci
       - run: npm run typecheck
-      - run: npm test
+      - run: npm test > out.txt 2>&1 || (cat out.txt; echo "::error::$(grep -A25 'failing tests' out.txt | head -c 3000 | sed -z 's/%/%25/g; s/\n/%0A/g')"; exit 1)
