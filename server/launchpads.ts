@@ -8,15 +8,19 @@ type One = Pick<Pad, "id" | "coins" | "isLaunched" | "tokenOf" | "launchesInLast
 export class Launchpads<C extends One = Pad> {
   readonly all: C[];
   private last = new Map<PadId, Coin[]>();
-  constructor(all: C[]) { this.all = all; }
+  private aside: Set<string>;
+  /** `aside`: "launchpad:repo id" of coins launched by mistake, so that repo may launch again somewhere else. */
+  constructor(all: C[], aside = "") { this.all = all; this.aside = new Set(aside.split(/[\s,]+/).filter(Boolean)); }
+
+  isAside = (pad: PadId, repoId: string | number) => this.aside.has(`${pad}:${repoId}`);
 
   get = (id: unknown): C | undefined => this.all.find((c) => c.id === id);
 
   /**
    * Every coin, newest first, for pages. If one network can't be read, its last known coins are used, so the others
-   * still show. Don't use this to decide anything.
+   * still show. Don't use this to decide anything. `all` includes the ones set aside.
    */
-  async coins(): Promise<Coin[]> {
+  async coins(all = false): Promise<Coin[]> {
     const got = await Promise.allSettled(this.all.map((c) => c.coins()));
     got.forEach((g, i) => {
       const { id } = this.all[i]!;
@@ -25,12 +29,12 @@ export class Launchpads<C extends One = Pad> {
     });
     const failed = got.find((g) => g.status === "rejected");
     if (failed && !this.last.size) throw failed.reason;
-    return [...this.last.values()].flat().sort((a, b) => b.launchedAt - a.launchedAt);
+    return [...this.last.values()].flat().filter((c) => all || !this.isAside(c.pad, c.repoId)).sort((a, b) => b.launchedAt - a.launchedAt);
   }
 
   /** Where this repo's coin is. Fails if any network can't be read: a repo gets one coin in total. */
   async find(repoId: number): Promise<{ pad: PadId; token: string } | null> {
-    const has = await Promise.all(this.all.map((c) => c.isLaunched(repoId)));
+    const has = await Promise.all(this.all.map(async (c) => !this.isAside(c.id, repoId) && c.isLaunched(repoId)));
     const at = this.all[has.indexOf(true)];
     return at ? { pad: at.id, token: await at.tokenOf(repoId) } : null;
   }

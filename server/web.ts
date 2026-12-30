@@ -117,7 +117,10 @@ export function handler(chain: Launchpads, feed: Feed, store: Store, logos: Logo
 
     const meta = /^GET \/meta\/(\d{1,15})$/.exec(at);
     if (meta) {
-      const c = (await chain.coins()).find((x) => x.repoId === meta[1]) ?? (await chain.planned(meta[1]!));
+      const these = (await chain.coins(true)).filter((x) => x.repoId === meta[1]);
+      const aside = these.find((x) => chain.isAside(x.pad, x.repoId));
+      // Pons never asks here, so after a mistake is set aside this still answers for the coin that does
+      const c = these.find((x) => x !== aside && x.pad !== "pons") ?? (await chain.planned(meta[1]!)) ?? aside ?? these[0];
       if (!c) throw new Refuse(404, "No coin for this repo.");
       const [facts, plan, all] = await Promise.all([feed.about(c.repoId), chain.planned(c.repoId), savedAbout(store)]);
       const own = all[c.repoId] ?? {}, repo = `https://github.com/${c.repo}`;
@@ -136,7 +139,7 @@ export function handler(chain: Launchpads, feed: Feed, store: Store, logos: Logo
       const id = logo[1]!;
       const pic = await logos.get(id);
       // a launchpad may ask seconds after the launch, before the coin list here is fresh
-      const known = pic && ((await chain.coins()).some((x) => x.repoId === id) || (await chain.planned(id)) || (await chain.find(Number(id))));
+      const known = pic && ((await chain.coins(true)).some((x) => x.repoId === id) || (await chain.planned(id)) || (await chain.find(Number(id))));
       if (!known) throw new Refuse(404, "No logo for this coin.");
       res.writeHead(200, { "content-type": pic.type, "cache-control": "public, max-age=3600, s-maxage=86400" });
       return res.end(pic.bytes);

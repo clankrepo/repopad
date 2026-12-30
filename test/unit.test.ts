@@ -384,6 +384,11 @@ test("rules span both launchpads, and one network being down is never read as em
   assert.equal(await new Launchpads([pad("clanker", 1, 2, []), pad("pons", 0, 2, [])]).roomToday("pons"), true);
   assert.equal(await new Launchpads([pad("clanker", 0, 5, []), pad("pons", 2, 2, [])]).roomToday("pons"), false);
   assert.equal(await new Launchpads([pad("clanker", 0, 2, []), pad("pons", 0, 0, [])]).roomToday("pons"), false, "paused");
+  const again = new Launchpads([a, b], "clanker:3, pons:1");
+  assert.equal(await again.find(3), null, "a mistake set aside doesn't block its repo");
+  assert.equal((await again.find(1))?.pad, "clanker", "only on the launchpad it names");
+  assert.deepEqual([(await again.coins()).map((c) => c.repoId), (await again.coins(true)).length], [["2", "1"], 3]);
+  assert.equal(await again.launchesInLastDay(5), 3, "it still counts towards the day");
   b.down = true;
   assert.deepEqual((await both.coins()).map((c) => c.repoId), ["3", "2", "1"], "pages keep the last known coins");
   await assert.rejects(both.find(9));
