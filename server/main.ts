@@ -10,5 +10,6 @@ const every = Number(process.env.POLL_MS ?? 20_000);
 for (;;) {
   await app.bot.tick().catch((e) => console.error("bot:", app.brief(e)));
   await app.feed.refresh().catch((e) => console.error("feed:", app.brief(e)));
+  await app.settle().catch((e) => console.error("settle:", app.brief(e)));
   await new Promise((r) => setTimeout(r, every));
 }

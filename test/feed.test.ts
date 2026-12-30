@@ -12,7 +12,7 @@ import { samples } from "../server/sample.ts";
 import { FileStore } from "../server/store.ts";
 
 const T = (n: number) => `0x${String(n).padStart(40, "0")}`;
-const coin = (n: number) => ({ pad: "clanker", repoId: String(n), accountId: "9", repo: `ann/r${n}`, name: `r${n}`, symbol: `R${n}`, token: T(n), launchedAt: n, feesWei: "0", capEth: 2.5 });
+const coin = (n: number) => ({ pad: "clanker", repoId: String(n), accountId: "9", repo: `ann/r${n}`, name: `r${n}`, symbol: `R${n}`, token: T(n), launchedAt: n, fees: "0", cap: 2.5 });
 const MIN = 60_000;
 
 async function setup(t: TestContext, n: number, dex: RequestListener) {
@@ -61,7 +61,7 @@ test("prices being down leaves the on-chain value", async (t) => {
   const { feed } = await setup(t, 1, (_q, r) => { r.statusCode = 500; r.end("<html>"); });
   const [c] = await feed.list();
   assert.equal(c!.market, null);
-  assert.equal(c!.capEth, 2.5);
+  assert.equal(c!.cap, 2.5);
   assert.equal(c!.facts, null);
 });
 

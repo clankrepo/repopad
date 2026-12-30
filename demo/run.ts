@@ -22,6 +22,6 @@ await s.bot.tick();
 await s.skip(3600);
 let n = 1;
 for (const c of await s.chain.coins()) await s.trade(c, "0.4", n++);
-for (const c of await s.chain.coins()) if (c.pad === "pons") await s.sweep(c.token);
+for (const c of await s.chain.coins()) if (c.pad === "pons") await s.sweep(c.token as `0x${string}`);
 await s.feed.refresh();
 console.log(`\nDemo ready: ${s.site}\nSigning in uses the pretend account "${ada.login}". Press Ctrl+C to stop.`);

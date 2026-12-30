@@ -31,10 +31,13 @@ test("reads which launchpad to use, and asks when it isn't clear", () => {
     const { image: _, ...got } = p(`@clankrepo launch ${s}`) as any;
     assert.deepEqual(got, pons, s);
   }
+  for (const s of ["FASTDB on stonkfun", "on StonkFun.xyz FASTDB", "FASTDB on stonk.fun", "FASTDB on stonk", "FASTDB on stonk fun."]) {
+    assert.deepEqual(p(`@clankrepo launch ${s}`), { ...pons, pad: "stonkfun" }, s);
+  }
   assert.deepEqual(p('@clankrepo launch FASTDB "Fast DB" on pons'), { ...pons, name: "Fast DB" });
   assert.deepEqual(p("@clankrepo launch FASTDB Fast DB on clanker"), { ...pons, pad: "clanker", name: "Fast DB" });
   assert.deepEqual(p("@clankrepo launch FASTDB Always On"), { ...pons, pad: "clanker", name: "Always On" });
-  for (const s of ["FASTDB pons", "FASTDB Pons", "FASTDB on pump", "FASTDB via pons", "FASTDB Fast on pons please", "on pons", "PONS on pons"]) {
+  for (const s of ["FASTDB pons", "FASTDB Pons", "FASTDB on pump", "FASTDB via pons", "FASTDB Fast on pons please", "on pons", "PONS on pons", "FASTDB stonkfun", "FASTDB on solana", "FASTDB Fast on stonk please", "STONK"]) {
     assert.equal(p(`@clankrepo launch ${s}`)?.kind, "invalid", s);
   }
 });

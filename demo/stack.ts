@@ -111,7 +111,7 @@ export async function startStack(o: {
     const port = o.port ?? (await freePort());
     const site = `http://localhost:${port}`;
     const store = new FileStore(join(mkdtempSync(join(tmpdir(), "clank-repo-")), "bot.json"));
-    const chain = new Launchpads([new ClankerChain(B.rpc, pad, botWallet.key, store), new PonsChain(P.rpc, ponsPad, botWallet.key, store)]);
+    const chain = new Launchpads<ClankerChain | PonsChain>([new ClankerChain(B.rpc, pad, botWallet.key, store), new PonsChain(P.rpc, ponsPad, botWallet.key, store)]);
     const github = o.live?.github ?? new GitHub(gh.url, "bot-token");
     const logos = new Logos(store, o.live ? {} : { web: gh.url });
     const feed = new Feed(chain, github, store, logos);
@@ -136,13 +136,13 @@ export async function startStack(o: {
     const trade = async (c: Pick<Coin, "pad" | "token">, ethEach: string, times: number) => {
       if (c.pad === "pons") {
         const manager = await P.pub.readContract({ address: PONS_FACTORY, abi: ponsFactoryAbi, functionName: "poolManager" });
-        return P.buy(trader, await ponsKey(c.token), manager, ethEach, times);
+        return P.buy(trader, await ponsKey(c.token as Address), manager, ethEach, times);
       }
       const read = (functionName: string) => B.pub.readContract({
         address: FACTORY, functionName, abi: artifact("IClankerV5.sol/IClankerV5FactoryPool").abi,
       }) as Promise<any>;
       const [hooks, tickSpacing, manager] = await Promise.all([read("hook"), read("tickSpacing"), read("poolManager")]);
-      await B.buy(trader, { currency0: ZERO, currency1: c.token, fee: 0, tickSpacing, hooks }, manager, ethEach, times);
+      await B.buy(trader, { currency0: ZERO, currency1: c.token as Address, fee: 0, tickSpacing, hooks }, manager, ethEach, times);
     };
     /** Does what Pons' operator does on its own schedule: credits a coin's fees to its vault. */
     const sweep = async (token: Address) => {

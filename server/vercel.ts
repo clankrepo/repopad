@@ -36,6 +36,7 @@ export default async function (req: IncomingMessage, res: ServerResponse) {
     const ran = await app.bot.tick(deadline);
     // a feed problem must not look like a bot problem
     if (ran) await app.feed.refresh(deadline).catch((e) => console.error("feed:", brief(e)));
+    if (ran) await app.settle().catch((e) => console.error("settle:", brief(e)));
     json(200, { ran });
   } catch (e) {
     console.error(brief(e));

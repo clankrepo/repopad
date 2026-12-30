@@ -1,11 +1,11 @@
-// Every launchpad that is switched on, as one. The contracts can't see each other, so rules that span them live here.
-import type { Chain, Coin } from "./chain.ts";
+// Every launchpad that is switched on, as one. The launchpads can't see each other, so rules that span them live here.
+import type { Coin, Pad } from "./chain.ts";
 import { brief } from "./log.ts";
 import type { PadId } from "./pads.ts";
 
-type One = Pick<Chain, "id" | "coins" | "isLaunched" | "tokenOf" | "launchesInLastDay" | "today">;
+type One = Pick<Pad, "id" | "coins" | "isLaunched" | "tokenOf" | "launchesInLastDay" | "today" | "planned">;
 
-export class Launchpads<C extends One = Chain> {
+export class Launchpads<C extends One = Pad> {
   readonly all: C[];
   private last = new Map<PadId, Coin[]>();
   constructor(all: C[]) { this.all = all; }
@@ -33,6 +33,12 @@ export class Launchpads<C extends One = Chain> {
     const has = await Promise.all(this.all.map((c) => c.isLaunched(repoId)));
     const at = this.all[has.indexOf(true)];
     return at ? { pad: at.id, token: await at.tokenOf(repoId) } : null;
+  }
+
+  /** Details of a coin whose launch has started, before any page lists it. */
+  async planned(repoId: string) {
+    for (const c of this.all) { const p = await c.planned?.(repoId); if (p) return p; }
+    return null;
   }
 
   async launchesInLastDay(accountId: number): Promise<number> {

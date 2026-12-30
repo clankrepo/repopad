@@ -26,9 +26,11 @@ async function api(path, body) {
 
 // ------------------------------------------------------------------ words and numbers
 const short = new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 });
-const ethText = (n) => (n === 0 ? "0 ETH" : n < 0.0001 ? "<0.0001 ETH" : `${n.toLocaleString("en", { maximumFractionDigits: n < 1 ? 4 : 2 })} ETH`);
-const eth = (wei) => ethText(Number(BigInt(wei)) / 1e18);
-const value = (c) => (c.market?.usd != null ? `$${short.format(c.market.usd)}` : c.capEth ? ethText(c.capEth) : "–");
+const padOf = (c) => cfg.pads[c.pad];
+/** An amount in the coin its network uses, ETH or SOL. */
+const amount = (n, { coin }) => (n === 0 ? `0 ${coin}` : n < 0.0001 ? `<0.0001 ${coin}` : `${n.toLocaleString("en", { maximumFractionDigits: n < 1 ? 4 : 2 })} ${coin}`);
+const units = (n, pad) => amount(Number(BigInt(n)) / 10 ** pad.decimals, pad);
+const value = (c) => (c.market?.usd != null ? `$${short.format(c.market.usd)}` : c.cap ? amount(c.cap, padOf(c)) : "–");
 function ago(ms) {
   const m = Math.max(0, Math.round((Date.now() - ms) / 60000));
   if (m < 1) return "just now";
@@ -42,7 +44,6 @@ const change = (c) => {
   const p = c.market?.change24h;
   return p == null ? null : { text: `${p > 0 ? "+" : ""}${p.toFixed(1)}%`, tone: p > 0 ? "up" : p < 0 ? "down" : "" };
 };
-const padOf = (c) => cfg.pads[c.pad];
 const repoOf = (c) => c.facts?.fullName ?? c.repo;
 
 // ------------------------------------------------------------------ pictures
@@ -92,7 +93,7 @@ function face(c) {
 let cfg, coins = null, shown = 50, sort = "new", seen = null, drawn = "";
 const orders = {
   new: (a, b) => b.launchedAt - a.launchedAt,
-  cap: (a, b) => (b.market?.usd ?? -1) - (a.market?.usd ?? -1) || b.capEth - a.capEth,
+  cap: (a, b) => (b.market?.usd ?? -1) - (a.market?.usd ?? -1) || b.cap - a.cap,
   active: (a, b) => month(b) - month(a),
 };
 const tradeLink = (c, label = "Trade") => cfg.preview
@@ -155,7 +156,7 @@ function drawCoin() {
       fact("Value", value(c)), fact("Launched on", padOf(c).name), d && fact("24 hours", d.text, d.tone),
       c.market?.volume24h != null && fact("Traded in 24 hours", `$${short.format(c.market.volume24h)}`),
       f?.weeks && fact("Commits in 4 weeks", String(month(c))), f?.pushedAt && fact("Last push", ago(Date.parse(f.pushedAt))),
-      f?.stars != null && fact("Stars", short.format(f.stars)), !cfg.preview && fact("Owner's uncollected fees", eth(c.feesWei))),
+      f?.stars != null && fact("Stars", short.format(f.stars)), !cfg.preview && fact("Owner's uncollected fees", units(c.fees, padOf(c)))),
     el("div", { class: "actions" }, tradeLink(c, cfg.preview ? "Trading opens soon" : `Trade on ${padOf(c).name}`),
       !cfg.preview && !f?.gone && el("a", { class: "button quiet-button", href: `https://github.com/${repoOf(c)}`, target: "_blank", rel: "noopener" }, "See the repo"),
       !cfg.preview && copy, !cfg.preview && el("a", { class: "address", href: `${padOf(c).explorer}/token/${c.token}`, target: "_blank", rel: "noopener" }, c.token),
@@ -182,14 +183,15 @@ function busy(button, label, job) {
   };
 }
 function payoutForm(p, pad) {
-  const { network } = cfg.pads[pad], id = `address-${pad}`;
-  const input = el("input", { id, placeholder: "0x…", autocomplete: "off", spellcheck: "false", required: true });
+  const { network } = cfg.pads[pad], solana = pad === "stonkfun", id = `address-${pad}`;
+  const input = el("input", { id, placeholder: solana ? "Solana address" : "0x…", autocomplete: "off", spellcheck: "false", required: true });
   const button = el("button", { type: "submit" }, "Save address");
   const form = el("form", {},
     el("label", { for: id }, p.current || p.pending ? "Use a different wallet" : `Where should we send your ${network} fees?`),
     el("div", { class: "field" }, input, button),
     el("p", { class: "soft" }, p.current
       ? "A new address starts working after 3 days. Until then, fees keep going to your current one."
+      : solana ? "Use a Solana wallet you control, not an exchange deposit address. Each time you collect, the SOL arrives after 1 day. The wait protects you if someone gets into your GitHub account."
       : `Use a wallet you control on ${network}. It starts working after 1 day, which protects you if someone gets into your GitHub account.`));
   form.addEventListener("submit", busy(button, "Saving…", () => api("/api/payout", { pad, address: input.value.trim() })));
   return form;
@@ -218,15 +220,18 @@ async function showMe() {
   ]).filter(Boolean));
 }
 function collectPanels({ pad, payout: p, coins: list }) {
-  const rows = list.map((c) => {
-    const b = el("button", { type: "button", disabled: !p.current || c.feesWei === "0" }, "Collect");
-    b.addEventListener("click", busy(b, "Sending…", () => api("/api/collect", { pad, repoId: c.repoId })));
-    return el("div", { class: "mine" }, el("div", { class: "who" }, face(c), el("div", {}, el("a", { class: "sym", href: `#/coin/${c.repoId}` }, `$${c.symbol}`), el("span", { class: "sub" }, c.repo))),
-      el("div", { class: "num" }, eth(c.feesWei), el("small", {}, "to collect")), b);
-  });
+  const at = cfg.pads[pad];
   const date = (s) => new Date(s * 1000).toLocaleString("en", { weekday: "long", hour: "numeric", minute: "2-digit" });
+  const rows = list.map((c) => {
+    const b = el("button", { type: "button", disabled: !p.current || !!c.waiting || BigInt(c.fees) < BigInt(at.min ?? 1) }, "Collect");
+    b.addEventListener("click", busy(b, pad === "stonkfun" ? "Starting…" : "Sending…", () => api("/api/collect", { pad, repoId: c.repoId })));
+    return el("div", { class: "mine" }, el("div", { class: "who" }, face(c), el("div", {}, el("a", { class: "sym", href: `#/coin/${c.repoId}` }, `$${c.symbol}`), el("span", { class: "sub" }, c.repo),
+      c.waiting && el("span", { class: "sub" }, `${units(c.waiting.amount, at)} is on its way to ${c.waiting.to.slice(0, 4)}…${c.waiting.to.slice(-4)}. It arrives ${c.waiting.readyAt * 1000 > Date.now() ? `after ${date(c.waiting.readyAt)}` : "in a few minutes"}.`))),
+      el("div", { class: "num" }, units(c.fees, at), el("small", {}, "to collect")), b);
+  });
   return [
-    el("div", { class: "panel" }, rows, pad === "pons" && el("p", { class: "soft" }, "Pons pays fees out in batches, so new trades can take a while to show up here.")),
+    el("div", { class: "panel" }, rows, pad === "pons" && el("p", { class: "soft" }, "Pons pays fees out in batches, so new trades can take a while to show up here."),
+      pad === "stonkfun" && el("p", { class: "soft" }, `StonkFun pays fees out on its own schedule, so new trades can take a while to show up here. You can collect from ${units(at.min, at)}.`)),
     el("div", { class: "panel" },
       p.current && el("p", {}, "Fees go to ", el("span", { class: "mono" }, p.current)),
       p.pending && el("p", {}, el("span", { class: "mono" }, p.pending), ` starts working on ${date(p.readyAt)}.`),
@@ -238,7 +243,8 @@ function collectPanels({ pad, payout: p, coins: list }) {
 $("ticker").addEventListener("input", (e) => { e.target.value = e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ""); });
 const picked = () => document.querySelector("[name=pad]:checked").value;
 function drawPad() {
-  $("tail").hidden = picked() !== "pons";
+  $("tail").hidden = picked() === "clanker";
+  $("tail").textContent = `on ${picked()}`;
   for (const x of document.querySelectorAll("[data-pad]")) x.hidden = x.dataset.pad !== picked();
 }
 $("where").addEventListener("change", drawPad);
@@ -247,7 +253,7 @@ $("composer").addEventListener("submit", async (e) => {
   if (!cfg || cfg.preview) return;
   const t = $("ticker").value;
   if (t.length < 2) { $("hint").textContent = "Pick a ticker with 2 to 10 letters or numbers."; return $("ticker").focus(); }
-  const text = `@${cfg.handle} launch ${t}${picked() === "pons" ? " on pons" : ""}`;
+  const text = `@${cfg.handle} launch ${t}${picked() === "clanker" ? "" : ` on ${picked()}`}`;
   try {
     await navigator.clipboard.writeText(text);
     $("hint").textContent = "Copied. Now post it as an issue or a comment on your repo.";
@@ -280,7 +286,9 @@ $("more").addEventListener("click", () => { shown += 50; drawFeed(); });
 try {
   cfg = await api("/api/config");
   $("lead").textContent = `@${cfg.handle} launch`;
-  $("where").hidden = !cfg.pads.pons;
+  for (const x of document.querySelectorAll("[name=pad]")) x.closest("label").hidden = !cfg.pads[x.value];
+  if (!cfg.pads[picked()]) document.querySelector("[name=pad]").checked = true;
+  $("where").hidden = Object.keys(cfg.pads).length < 2;
   drawPad(); // the browser may have kept an earlier choice
   if (cfg.preview) {
     $("notice").hidden = false;

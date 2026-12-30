@@ -1,5 +1,5 @@
 import {
-  bytesToHex, createPublicClient, createWalletClient, encodeAbiParameters, erc20Abi, formatEther, keccak256, parseEther,
+  bytesToHex, getAddress, isAddress, createPublicClient, createWalletClient, encodeAbiParameters, erc20Abi, formatEther, keccak256, parseEther,
   parseEventLogs, type Address, type Chain as Network, type Hex, type TransactionReceipt,
 } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
@@ -13,12 +13,34 @@ import type { Store } from "./store.ts";
 
 export type Coin = {
   pad: PadId;
-  repoId: string; accountId: string; repo: string; token: Address; launchedAt: number;
-  name: string; symbol: string; feesWei: string;
-  /** Market value of the whole supply in ETH, read from the pool. */
-  capEth: number;
+  repoId: string; accountId: string; repo: string; token: string; launchedAt: number;
+  name: string; symbol: string; 
+  /** What the owner can collect, in the coin's smallest unit. */
+  fees: string;
+  /** Market value of the whole supply in the network's own coin, read from the pool. */
+  cap: number;
+  /** A withdrawal that has been asked for but not sent yet. */
+  waiting?: { amount: string; to: string; readyAt: number; multisig?: string; index?: string };
 };
-export type Payout = { current: Address | null; pending: Address | null; readyAt: number };
+export type Payout = { current: string | null; pending: string | null; readyAt: number };
+
+/** What the bot and the site need from a launchpad, whichever network it's on. */
+export interface Pad {
+  readonly id: PadId;
+  launch(i: LaunchOrder): Promise<string>;
+  isLaunched(repoId: number): Promise<boolean>;
+  tokenOf(repoId: number): Promise<string>;
+  launchesInLastDay(accountId: number): Promise<number>;
+  today(): Promise<{ used: number; limit: number }>;
+  coins(): Promise<Coin[]>;
+  payoutOf(accountId: number): Promise<Payout>;
+  /** The address written properly, or null if fees can't be sent there. */
+  walletAddress(text: string): Promise<string | null>;
+  requestPayout(accountId: number, to: string): Promise<void>;
+  pay(repoId: string): Promise<void>;
+  planned?(repoId: string): Promise<Pick<Coin, "repoId" | "accountId" | "repo" | "name" | "symbol"> | null>;
+  settle?(): Promise<void>;
+}
 
 const ZERO = "0x0000000000000000000000000000000000000000";
 const extsloadAbi = [{ type: "function", name: "extsload", stateMutability: "view", inputs: [{ type: "bytes32" }], outputs: [{ type: "bytes32" }] }] as const;
@@ -46,7 +68,7 @@ const poolId = (token: Address, k: PoolKey) => keccak256(encodeAbiParameters(
 const priceSlot = (id: Hex) => keccak256(encodeAbiParameters([{ type: "bytes32" }, { type: "uint256" }], [id, 6n]));
 
 /** One of our contracts. Both have the same payout functions and views, so only launching and pools differ. */
-export abstract class Chain {
+export abstract class Chain implements Pad {
   abstract readonly id: PadId;
   readonly pad: Address;
   private store: Store;
@@ -118,10 +140,14 @@ export abstract class Chain {
     return { used: Number(used), limit: Number(limit) };
   }
 
-  requestPayout(accountId: number, to: Address) {
+  async walletAddress(text: string) {
+    return isAddress(text) && !/^0x0{40}$/.test(text) && text.toLowerCase() !== this.pad.toLowerCase() ? getAddress(text) : null;
+  }
+
+  requestPayout(accountId: number, to: string) {
     return this.inTurn(async () => {
       const { request } = await this.client.simulateContract({
-        account: this.wallet.account, address: this.pad, abi: padAbi, functionName: "requestPayout", args: [BigInt(accountId), to],
+        account: this.wallet.account, address: this.pad, abi: padAbi, functionName: "requestPayout", args: [BigInt(accountId), getAddress(to)],
       });
       await this.confirmed(await this.wallet.writeContract(request));
     });
@@ -181,8 +207,8 @@ export abstract class Chain {
       });
       list.forEach((c, n) => out.push({
         pad: this.id, repoId: String(c.repoId), accountId: String(c.accountId), repo: c.repo, token: c.token,
-        launchedAt: Number(c.launchedAt), name: String(meta[n * 2]), symbol: String(meta[n * 2 + 1]), feesWei: String(fees[n]),
-        capEth: capEth(prices[n * 2]?.result, prices[n * 2 + 1]?.result),
+        launchedAt: Number(c.launchedAt), name: String(meta[n * 2]), symbol: String(meta[n * 2 + 1]), fees: String(fees[n]),
+        cap: capEth(prices[n * 2]?.result, prices[n * 2 + 1]?.result),
       }));
       if (list.length < 100) break;
     }

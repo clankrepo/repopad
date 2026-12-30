@@ -89,7 +89,7 @@ test("comment, launch, trade, sign in, wait, collect", { timeout: 150_000 }, asy
   await new Promise((r) => setTimeout(r, 10_500)); // the site's coin cache
   const mine = (await me(cookie)).pads.find((x: any) => x.pad === "clanker");
   assert.equal(mine.payout.current, wallet);
-  const owed = BigInt(mine.coins.find((c: any) => c.repoId === "73").feesWei);
+  const owed = BigInt(mine.coins.find((c: any) => c.repoId === "73").fees);
   assert.ok(owed > 0n);
   assert.equal((await post("/api/collect", other, { repoId: "73" })).status, 400);
   const paid = await post("/api/collect", cookie, { repoId: "73" });
@@ -107,7 +107,7 @@ test("the same on Pons, with its own wallet address", { timeout: 150_000 }, asyn
   const coin = (await s.chain.get("pons")!.coins()).find((c) => c.repoId === "81")!;
   assert.ok(coin, s.gh.replies("demo-lin/queue").join());
   assert.deepEqual([coin.pad, coin.name, coin.symbol, coin.repo], ["pons", "Tiny Queue", "QUEUE", "demo-lin/queue"]);
-  assert.ok(coin.capEth > 0.5 && coin.capEth < 50, `start value ${coin.capEth}`);
+  assert.ok(coin.cap > 0.5 && coin.cap < 50, `start value ${coin.cap}`);
   assert.ok(s.gh.replies("demo-lin/queue")[0]!.includes(`https://ponsfamily.com/launchpad/${coin.token}`));
   assert.equal((await fetch(`${s.site}/logo/81`)).status, 200, "ready the moment Pons may ask for it");
 
@@ -119,7 +119,7 @@ test("the same on Pons, with its own wallet address", { timeout: 150_000 }, asyn
 
   await s.skip(60);
   await s.trade(coin, "1", 1);
-  await s.sweep(coin.token);
+  await s.sweep(coin.token as `0x${string}`);
   const wallet = privateKeyToAccount(generatePrivateKey()).address;
   const cookie = await signIn(lin);
   assert.equal((await post("/api/payout", cookie, { address: wallet })).status, 400, "no coins on Clanker");
@@ -132,7 +132,7 @@ test("the same on Pons, with its own wallet address", { timeout: 150_000 }, asyn
   await new Promise((r) => setTimeout(r, 10_500));
   const mine = (await me(cookie)).pads.find((x: any) => x.pad === "pons");
   assert.equal(mine.payout.current, wallet);
-  const owed = BigInt(mine.coins[0].feesWei);
+  const owed = BigInt(mine.coins[0].fees);
   assert.ok(owed > 15n * 10n ** 15n, `${owed}`); // 90% of 1.7% of 1 ETH
   assert.equal((await post("/api/collect", cookie, { repoId: "81", pad: "pons" })).status, 200);
   assert.equal(await s.ponsPub.getBalance({ address: wallet }), owed);

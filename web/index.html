@@ -50,6 +50,7 @@
         <legend>Launch on</legend>
         <label><input type="radio" name="pad" value="clanker" checked><span><b>Clanker</b>Base</span></label>
         <label><input type="radio" name="pad" value="pons"><span><b>Pons</b>Robinhood Chain</span></label>
+        <label><input type="radio" name="pad" value="stonkfun"><span><b>StonkFun</b>Solana</span></label>
       </fieldset>
       <p id="hint" role="status">Then post it as an issue or a comment on a public repo you own.</p>
     </form>
@@ -58,8 +59,8 @@
       <li><b>Your coin goes live</b>The bot replies with a link, usually within two minutes. We pay for the launch.</li>
       <li><b>Collect when you like</b>Fees wait under your GitHub account. You only need a wallet to collect them.</li>
     </ol>
-    <h2>Where the 2% trading fee goes</h2>
     <div data-pad="clanker">
+    <h2>Where the 2% trading fee goes</h2>
     <div class="split" aria-hidden="true"><i></i><i></i><i></i></div>
     <dl class="shares">
       <div><dt>70%</dt><dd>You, the repo's owner</dd></div>
@@ -69,12 +70,22 @@
     <p class="soft">These are shares of what's left after Clanker takes its cut.</p>
     </div>
     <div data-pad="pons" hidden>
+    <h2>Where the 2% trading fee goes</h2>
     <div class="split two" aria-hidden="true"><i></i><i></i></div>
     <dl class="shares two">
       <div><dt>90%</dt><dd>You, the repo's owner</dd></div>
       <div><dt>10%</dt><dd>ClankRepo</dd></div>
     </dl>
     <p class="soft">These are shares of what's left after Pons takes 0.3% of each trade. Pons pays fees out in batches, and its team can redirect any coin's fees to another wallet.</p>
+    </div>
+    <div data-pad="stonkfun" hidden>
+    <h2>Where the creator fee goes</h2>
+    <div class="split two" aria-hidden="true"><i></i><i></i></div>
+    <dl class="shares two">
+      <div><dt>90%</dt><dd>You, the repo's owner</dd></div>
+      <div><dt>10%</dt><dd>ClankRepo</dd></div>
+    </dl>
+    <p class="soft">On StonkFun each trade costs 1.25%, and 0.5% of the trade goes to the coin's creator. These are shares of that 0.5%. StonkFun sends it out itself, on its own schedule. Collecting takes 1 day.</p>
     </div>
     <h2>Which repos can launch</h2>
     <ul class="rules">
@@ -93,7 +104,7 @@
 </main>
 <footer>
   <p>Coins can lose all their value. Owning one doesn't give you a share of the project.</p>
-  <p>Not affiliated with GitHub, Clanker or Pons.</p>
+  <p>Not affiliated with GitHub, Clanker, Pons or StonkFun.</p>
 </footer>
 </body>
 </html>

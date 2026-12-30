@@ -1,7 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { getAddress, isAddress } from "viem";
 import type { Feed } from "./feed.ts";
 import { brief } from "./log.ts";
 import type { Launchpads } from "./launchpads.ts";
@@ -117,12 +116,12 @@ export function handler(chain: Launchpads, feed: Feed, store: Store, logos: Logo
 
     const meta = /^GET \/meta\/(\d{1,15})$/.exec(at);
     if (meta) {
-      const c = (await chain.coins()).find((x) => x.repoId === meta[1]);
+      const c = (await chain.coins()).find((x) => x.repoId === meta[1]) ?? (await chain.planned(meta[1]!));
       if (!c) throw new Refuse(404, "No coin for this repo.");
       return json({
         name: c.name, symbol: c.symbol, image: (await logos.ids()).has(c.repoId) ? `${cfg.site}/logo/${c.repoId}` : `${cfg.avatars}/u/${c.accountId}`,
         description: describe(c.repo),
-        external_link: `https://github.com/${c.repo}`,
+        external_link: `https://github.com/${c.repo}`, external_url: `https://github.com/${c.repo}`, // Clanker's word for it, then Solana's
       }, SHARED);
     }
 
@@ -132,7 +131,7 @@ export function handler(chain: Launchpads, feed: Feed, store: Store, logos: Logo
       const id = logo[1]!;
       const pic = await logos.get(id);
       // a launchpad may ask seconds after the launch, before the coin list here is fresh
-      const known = pic && ((await chain.coins()).some((x) => x.repoId === id) || (await chain.find(Number(id))));
+      const known = pic && ((await chain.coins()).some((x) => x.repoId === id) || (await chain.planned(id)) || (await chain.find(Number(id))));
       if (!known) throw new Refuse(404, "No logo for this coin.");
       res.writeHead(200, { "content-type": pic.type, "cache-control": "public, max-age=3600, s-maxage=86400" });
       return res.end(pic.bytes);
@@ -190,23 +189,22 @@ export function handler(chain: Launchpads, feed: Feed, store: Store, logos: Logo
       if (!u?.id) throw new Refuse(401, "Please sign in again.");
       const pad = chain.get(b.pad);
       if (!pad) throw new Refuse(400, "Please reload the page and try again.");
-      const { name, network } = PADS[pad.id];
+      const { name, network, min = 1, decimals, coin: unit } = PADS[pad.id];
       const mine = (await pad.coins()).filter((c) => c.accountId === String(u.id));
       if (!mine.length) throw new Refuse(400, `This GitHub account has no coins on ${name} yet.`);
       if (at === "POST /api/payout") {
-        const to = b.address;
-        if (typeof to !== "string" || !isAddress(to) || /^0x0{40}$/.test(to)) {
-          throw new Refuse(400, `That isn't a valid ${network} address.`);
-        }
-        const taken = [...chain.all.map((c) => c.pad), ...mine.map((c) => c.token)].map((x) => x.toLowerCase());
-        if (taken.includes(to.toLowerCase())) throw new Refuse(400, "That's a coin's address, not a wallet.");
+        const to = typeof b.address === "string" ? await pad.walletAddress(b.address) : null;
+        if (!to) throw new Refuse(400, `That isn't a ${network} wallet address.`);
+        if (mine.some((c) => c.token.toLowerCase() === to.toLowerCase())) throw new Refuse(400, "That's a coin's address, not a wallet.");
         await throttle(`payout:${pad.id}:${u.id}`);
-        await pad.requestPayout(u.id, getAddress(to));
+        await pad.requestPayout(u.id, to);
       } else {
         const coin = mine.find((c) => c.repoId === b.repoId);
         if (!coin) throw new Refuse(400, "That coin isn't yours.");
         if (!(await pad.payoutOf(u.id)).current) throw new Refuse(400, "Your wallet address isn't active yet.");
-        if (coin.feesWei === "0") throw new Refuse(400, "There's nothing to collect yet.");
+        if (coin.waiting) throw new Refuse(400, "Your last collection is still on its way.");
+        if (coin.fees === "0") throw new Refuse(400, "There's nothing to collect yet.");
+        if (BigInt(coin.fees) < BigInt(min)) throw new Refuse(400, `You can collect from ${min / 10 ** decimals} ${unit}.`);
         await throttle(`collect:${u.id}:${coin.repoId}`);
         await pad.pay(coin.repoId);
       }

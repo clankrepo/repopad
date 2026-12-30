@@ -206,7 +206,8 @@ export class Bot {
       return;
     }
     await say(
-      `**$${cmd.symbol} is live on ${cmd.pad === "pons" ? `Pons, on ${network}` : network}.** ${trade}${token}\n\nToken: \`${token}\`\n\n` +
+      `**$${cmd.symbol} is live on ${cmd.pad === "clanker" ? network : `${padName}, on ${network}`}.** ${trade}${token}\n\nToken: \`${token}\`\n\n` +
+        (cmd.pad === "stonkfun" ? "Its StonkFun page can take a few minutes to appear.\n\n" : "") +
         `Your share of trading fees builds up under your GitHub account. Collect it at ${this.o.site}/#/collect\n\n` +
         `See it in the feed: ${this.o.site}/#/coin/${repo.id}`,
     );

@@ -1,12 +1,14 @@
 // Builds the bot and the site from environment variables.
+import { Keypair, PublicKey } from "@solana/web3.js";
 import { isAddress, isHex } from "viem";
 import { Bot } from "./bot.ts";
-import { ClankerChain, PonsChain, type Chain } from "./chain.ts";
+import { ClankerChain, PonsChain, type Pad } from "./chain.ts";
 import { Feed } from "./feed.ts";
 import { GitHub } from "./github.ts";
 import { Launchpads } from "./launchpads.ts";
 import { Logos } from "./logo.ts";
 import { brief } from "./log.ts";
+import { solanaRpc, StonkPad } from "./stonkfun.ts";
 import { FileStore, RedisStore, type Store } from "./store.ts";
 import { handler } from "./web.ts";
 
@@ -35,8 +37,19 @@ export function setup(env: NodeJS.ProcessEnv, serverless: boolean) {
   // Pons is switched on by its contract address
   const ponsPad = env.PONS_PAD_ADDRESS?.trim() || null;
   if (ponsPad !== null && !isAddress(ponsPad)) throw new Error("PONS_PAD_ADDRESS isn't an address");
-  const pads: Chain[] = [new ClankerChain(need("BASE_RPC_URL"), pad, key, store)];
+  const pads: Pad[] = [new ClankerChain(need("BASE_RPC_URL"), pad, key, store)];
   if (ponsPad !== null) pads.push(new PonsChain(need("PONS_RPC_URL"), ponsPad, key, store));
+  // StonkFun is switched on by the bot's Solana key. A limit of 0 pauses launches and still lets owners collect.
+  if (env.SOLANA_BOT_KEY?.trim()) {
+    const address = (k: string) => { try { return new PublicKey(need(k)); } catch { throw new Error(`Set ${k} to a Solana address`); } };
+    let bot: Keypair;
+    try { bot = Keypair.fromSecretKey(Uint8Array.from(JSON.parse(env.SOLANA_BOT_KEY))); } catch { throw new Error("SOLANA_BOT_KEY isn't a Solana key file"); }
+    const dailyLimit = Number(env.SOLANA_DAILY_LIMIT?.trim() || 2);
+    if (!Number.isInteger(dailyLimit) || dailyLimit < 0) throw new Error("SOLANA_DAILY_LIMIT isn't a whole number");
+    const admin = address("SOLANA_ADMIN"), treasury = address("SOLANA_TREASURY");
+    if (admin.equals(bot.publicKey)) throw new Error("SOLANA_ADMIN must not be the bot");
+    pads.push(new StonkPad(solanaRpc(need("SOLANA_RPC_URL")), bot, store, { admin, treasury, dailyLimit, api: env.STONKFUN_API }));
+  }
   const chain = new Launchpads(pads);
   const avatars = env.AVATARS ?? "https://avatars.githubusercontent.com";
   const gh = new GitHub(api, need("GITHUB_BOT_TOKEN"));
@@ -54,5 +67,9 @@ export function setup(env: NodeJS.ProcessEnv, serverless: boolean) {
       web, api,
     },
   });
-  return { bot, feed, handle: site_, brief };
+  /** Finishes withdrawals that had to wait. Every 10 minutes is enough. */
+  const settle = async () => {
+    for (const p of pads) if (p.settle && (await store.once(`settle:${p.id}`, 600_000))) await p.settle();
+  };
+  return { bot, feed, settle, handle: site_, brief };
 }
