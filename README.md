@@ -13,8 +13,8 @@ No wallet is needed to launch. Fees wait on-chain under the owner's GitHub accou
 
 **Status:** live on Base at https://www.clankrepo.xyz since 2026-12-28. Pons went
 live on 2026-12-30. StonkFun went live on 2026-12-30
-with a test coin, and its first fees were collected the same day. Bankr is built and tested on a fork of Base, but not deployed
-yet. Not independently audited.
+with a test coin, and its first fees were collected the same day. Bankr went live on 2026-12-30 too;
+no coin has launched there yet. Not independently audited.
 
 ## Run it
 
@@ -169,7 +169,8 @@ the Base contract, because the same wallet deployed both as its first transactio
 
 ClankRepo's 10% on Pons is collected in two steps that anyone can run: `collect(repoId)`, then `payTreasury()`.
 
-### Deploying Bankr
+BankrRepoPad on Base: `0xeAe166Ab4A15D47695709358dC2AFE13e4aF6A4e`, from block 77394759, with ClankRepo's Bankr launchpad, number 34.
+Deployed and registered with:
 
     cd contracts
     PAD_OWNER=… PAD_BOT=… DAILY_LIMIT=1000 FIRST_PAYOUT_DELAY=0 forge script script/DeployBankr.s.sol --rpc-url https://mainnet.base.org

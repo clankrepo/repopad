@@ -46,7 +46,12 @@ export async function setupBankr(o: { key: Hex; treasury: Address; bot: Address;
   // last, so that nobody can launch here in between on other terms than these
   await send("Set the signer", await launchpads.setSigner(id, o.bot));
 
-  const pad = await settings.pad(id);
+  let pad = await settings.pad(id);
+  // a public node can be a few blocks behind
+  for (let n = 0; n < 10 && pad.signer?.toLowerCase() !== o.bot.toLowerCase(); n++) {
+    await new Promise((r) => setTimeout(r, 2_000));
+    pad = await settings.pad(id);
+  }
   if (pad.signer?.toLowerCase() !== o.bot.toLowerCase()) throw new Error("the signer isn't the bot");
   if (pad.payees.length !== 1 || pad.payees[0]!.address.toLowerCase() !== o.treasury.toLowerCase()) throw new Error("the treasury isn't the only payee");
   return id;
