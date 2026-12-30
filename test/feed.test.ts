@@ -110,4 +110,8 @@ test("a hidden coin is marked, and stays available to its own page", async (t) =
   const { coins, store } = await setup(t, 2, (_q, r) => r.end("[]"));
   const feed = new Feed({ coins: async () => coins } as any, {} as any, store, new Logos(store), "http://127.0.0.1:1", " 2, 9");
   assert.deepEqual((await feed.list()).map((c) => [c.repoId, c.hidden]), [["1", undefined], ["2", true]]);
+  // one launchpad's coin only
+  const both = [coins[0]!, { ...coins[0]!, pad: "pumpfun" as const, token: "x" }];
+  const one = new Feed({ coins: async () => both } as any, {} as any, store, new Logos(store), "http://127.0.0.1:1", "pumpfun:1");
+  assert.deepEqual((await one.list()).map((c) => [c.pad, c.hidden]), [[both[0]!.pad, undefined], ["pumpfun", true]]);
 });

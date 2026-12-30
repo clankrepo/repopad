@@ -92,7 +92,7 @@ export class Feed {
   private async build(): Promise<FeedItem[]> {
     const [coins, facts, logos, about] = await Promise.all([this.chain.coins(), this.saved(), this.logos.ids(), savedAbout(this.store)]);
     const markets = await this.markets(coins.slice(0, 300));
-    return coins.map((c) => ({ ...c, facts: facts[c.repoId] ?? null, market: markets.get(c.token.toLowerCase()) ?? null, logo: logos.has(c.repoId), ...(this.hidden.has(c.repoId) ? { hidden: true } : {}), ...(about[c.repoId] ? { own: about[c.repoId] } : {}) }));
+    return coins.map((c) => ({ ...c, facts: facts[c.repoId] ?? null, market: markets.get(c.token.toLowerCase()) ?? null, logo: logos.has(c.repoId), ...(this.hidden.has(c.repoId) || this.hidden.has(`${c.pad}:${c.repoId}`) ? { hidden: true } : {}), ...(about[c.repoId] ? { own: about[c.repoId] } : {}) }));
   }
 
   /** The feed still works without prices, so a DexScreener problem is never an error for visitors. */
