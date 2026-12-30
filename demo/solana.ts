@@ -26,7 +26,8 @@ export async function solanaFork(squadsConfig: PublicKey) {
     address: key.toBase58(), data: new Uint8Array(a.data), executable: a.executable, lamports: BigInt(a.lamports), programAddress: a.owner.toBase58(), space: BigInt(a.data.length),
   } as any);
   programs.forEach((p, i) => svm.addProgram(p.toBase58() as any, new Uint8Array(codes[i]!.data.subarray(45))));
-  accounts.forEach((a, i) => { if (!a) throw new Error(`${copied[i]} is missing`); set(copied[i]!, a); });
+  // StonkFun publishes the addresses of some accounts before it creates them
+  accounts.forEach((a, i) => { if (a) set(copied[i]!, a); });
 
   let shift = 0;
   const tellTime = () => { const c = svm.getClock(); c.unixTimestamp = BigInt(Math.floor(Date.now() / 1000)); svm.setClock(c); };
