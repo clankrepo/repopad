@@ -1,20 +1,21 @@
 # ClankRepo
 
 A repo owner posts one GitHub comment, and the bot launches the repo's coin on Clanker v5 or Bankr (Base), Pons
-(Robinhood Chain) or StonkFun (Solana):
+(Robinhood Chain), StonkFun or pump.fun (both Solana):
 
     @ClankRepo launch FASTDB
     @ClankRepo launch PXLINT Pixel Lint
     @ClankRepo launch PXLINT Pixel Lint on bankr
     @ClankRepo launch PXLINT Pixel Lint on pons
     @ClankRepo launch PXLINT Pixel Lint on stonkfun
+    @ClankRepo launch PXLINT Pixel Lint on pump
 
 No wallet is needed to launch. Fees wait on-chain under the owner's GitHub account until they sign in and add an address.
 
 **Status:** live on Base at https://www.clankrepo.xyz since 2026-12-28. Pons went
 live on 2026-12-30. StonkFun went live on 2026-12-30
-with a test coin, and its first fees were collected the same day. Bankr went live on 2026-12-30 too;
-no coin has launched there yet. Not independently audited.
+with a test coin, and its first fees were collected the same day. Bankr went live on 2026-12-30 too.
+pump.fun was added last, and no coin has launched there yet. Not independently audited.
 
 ## Run it
 
@@ -33,7 +34,7 @@ Coins still launch only on local forks, the bot acts in one repo, and its replie
 ## Tests
 
     npm run typecheck && npm test
-    # the Solana test runs copies of the real programs in LiteSVM, which has no Windows build: GitHub runs it on each push
+    # the Solana tests run copies of the real programs in LiteSVM, which has no Windows build: GitHub runs it on each push
     npm run test:e2e      # comment → launch → trade → sign in → wait → collect, on forks of both chains
     cd contracts && forge test                                   # fork test is skipped without an RPC
     BASE_RPC_URL=https://mainnet.base.org forge test --match-contract ClankRepoFork -vv
@@ -60,6 +61,7 @@ Coins still launch only on local forks, the bot acts in one repo, and its replie
 - 2% trade fee on Clanker and Pons. On Clanker, after its cut: 70% repo owner, 20% holders with at least 0.1% of supply, 10% treasury. On Pons, after its cut (0.3% of each trade): 90% repo owner, 10% treasury. Pons has no way to split a share off to holders.
 - On Bankr a trade costs 2%. Bankr keeps 30% of that, and the rest goes 90% to the repo owner, 10% to the treasury. Buys start at 40% and fall to 2% in 30 seconds, and no wallet can hold more than 2% of the supply for the first 24 hours.
 - On StonkFun a trade costs 1.25%, and StonkFun passes 0.5% of the trade on to the coin's creator: 90% repo owner, 10% treasury.
+- On pump.fun a trade costs 1.25% at launch, and 0.3% of the trade goes to the coin's creator. After a coin moves to PumpSwap the creator's part is 0.05% to 0.95%, by market value. It goes 90% to the repo owner, 10% to the treasury. pump.fun sets these rates.
 - Each network has its own payout address, because a smart wallet on one may not exist on the other.
 - Fees belong to the account that owned the repo at launch, even if the repo is transferred later.
 
@@ -73,6 +75,7 @@ Coins still launch only on local forks, the bot acts in one repo, and its replie
 | Pons's owner (2 of 3 signers) | **Redirect any Pons coin's future and unswept creator fees to another wallet**, from 1 hour after launch. Its operator decides when fees are paid out | Take fees already credited to a coin's vault |
 | Bankr | Pause new launches, and change its cut for later coins | Change a launched coin's fees or who receives them |
 | StonkFun | **Decides whether and when creator fees are paid.** It collects them and sends them on; no contract makes it | Take SOL that has reached a coin's vault |
+| pump.fun | **Hand a coin, and its future fees, to a new creator** (it calls this a community takeover), and change the fee rates | Take SOL that has reached a coin's vault |
 | Clanker's owner | Withdraw from its own holder-reward contracts | Reach the 70% held for the repo owner through those contracts |
 
 The contract doesn't check GitHub itself. A stolen bot key could launch fake coins until it is replaced, and could take
@@ -93,19 +96,21 @@ ClankRepo runs its own launchpad on [Bankr's contracts](https://docs.bankr.bot/t
   admin can add a wait of up to 7 days with `setFirstPayoutDelay`. Replacing an address always takes 3 days.
 - The launchpad only takes launches signed by the bot. Its operator, the admin, can change the terms of later coins only.
 
-## StonkFun, on Solana
+## StonkFun and pump.fun, on Solana
 
-There is no contract of ours on Solana, so this part leans on the server more than the other two.
+There is no contract of ours on Solana, so this part leans on the server more than the others.
 
-- The bot builds the launch itself, as https://stonkfun.xyz/developers describes, and stops if StonkFun's published settings
+- For StonkFun, the bot builds the launch itself, as https://stonkfun.xyz/developers describes, and stops if StonkFun's published settings
   differ from what it builds: StonkFun ignores such coins and never pays their creators.
+- For pump.fun it builds an ordinary coin that trades against SOL. Creator fees wait in pump.fun's accounts until the owner collects.
+  The bot then moves them into the coin's vault and pays them out from there. A test checks both against pump.fun's own library.
 - Each coin has its own [Squads](https://squads.so) vault, which is the coin's creator, so fees land there and not in the bot's wallet.
 - Collecting sends the SOL at once. The admin can give a vault a wait in Squads (`multisigSetTimeLock`); the bot then sends each
   withdrawal when it's over. `node scripts/solana-admin.ts` lists those, and the admin can cancel one.
 - The first payout address works at once. A new one starts after 3 days.
 - Which GitHub account owns a coin, and its payout address, are kept in Redis. Each launch also writes the repo and account
   ids on Solana, so ownership can be rebuilt.
-- **The bot key can withdraw to any address, at once**, so a stolen one can empty every StonkFun vault before anyone can act.
+- **The bot key can withdraw to any address, at once**, so a stolen one can empty every Solana vault before anyone can act.
   The admin key can replace the bot or add a wait. The Telegram alerts don't cover Solana yet.
 - The daily limit, one coin per repo, and the 90/10 split are the server's rules here, not a contract's.
 
@@ -131,9 +136,9 @@ The bot and the site run either as one long-running server (`npm start`) or on V
 | `PAD_ADDRESS`, `BASE_RPC_URL` | The deployed contract, and one or more Base RPCs separated by commas: if one fails, the next is used |
 | `BANKR_PAD_ADDRESS`, `BANKR_LAUNCHPAD_ID` | Optional: the Bankr contract, and the number `scripts/bankr-setup.ts` printed. Setting the address switches Bankr on. It uses `BASE_RPC_URL` and the same bot wallet as Clanker. A launch uses about 7.9 million gas |
 | `PONS_PAD_ADDRESS`, `PONS_RPC_URL` | Optional: the Pons contract, and one or more Robinhood Chain RPCs. Setting the address switches Pons on |
-| `SOLANA_BOT_KEY` | Optional: the bot's Solana key file, as its list of 64 numbers. Setting it switches StonkFun on. Each launch costs about 0.006 SOL, and the bot refuses above 0.02. Don't change it without moving the vaults to the new key |
+| `SOLANA_BOT_KEY` | Optional: the bot's Solana key file, as its list of 64 numbers. Setting it switches StonkFun and pump.fun on. Each launch costs about 0.006 SOL, and the bot refuses above 0.02. Don't change it without moving the vaults to the new key |
 | `SOLANA_ADMIN`, `SOLANA_TREASURY`, `SOLANA_RPC_URL` | Needed with it: the admin's and treasury's Solana addresses, and one or more Solana RPCs |
-| `SOLANA_DAILY_LIMIT` | StonkFun launches a day, 2 if not set. 0 pauses launches and still lets owners collect |
+| `SOLANA_DAILY_LIMIT` | Launches a day on each of StonkFun and pump.fun, 2 if not set. 0 pauses launches and still lets owners collect |
 | `BOT_PRIVATE_KEY` | The bot wallet. Never the admin wallet. It needs ETH on Base for gas and, for Pons, on Robinhood Chain: each launch costs 0.0005 ETH plus gas, and the bot refuses if Pons raises that above 0.001 |
 | `BOT_HANDLE`, `GITHUB_BOT_TOKEN` | The bot's GitHub name, and a classic token with `notifications` and `public_repo` |
 | `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | GitHub OAuth app, with callback `SITE_URL/auth/callback` |

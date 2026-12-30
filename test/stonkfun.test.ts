@@ -10,7 +10,8 @@ import * as squads from "@sqds/multisig";
 import { available, solanaFork } from "../demo/solana.ts";
 import { capSol, initialize, raiseFrom } from "../server/launchlab.ts";
 import { FileStore } from "../server/store.ts";
-import { ownerShare, RESERVE, StonkPad } from "../server/stonkfun.ts";
+import { ownerShare, RESERVE } from "../server/solana.ts";
+import { StonkPad } from "../server/stonkfun.ts";
 
 const k = (n: number) => Keypair.fromSeed(new Uint8Array(32).fill(n));
 const pricing = {

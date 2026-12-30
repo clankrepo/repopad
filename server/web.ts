@@ -130,6 +130,7 @@ export function handler(chain: Launchpads, feed: Feed, store: Store, logos: Logo
         description: !own.description && facts === null && plan?.description ? plan.description : describe(c.repo, own.description ?? facts),
         external_link: links.website, external_url: links.website, // Clanker's word for it, then Solana's
         extensions: links, properties: { links }, // where StonkFun looks
+        ...links, // and pump.fun
       }, SHARED);
     }
 

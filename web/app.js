@@ -186,7 +186,7 @@ function busy(button, label, job) {
   };
 }
 function payoutForm(p, pad) {
-  const { network, instant } = cfg.pads[pad], solana = pad === "stonkfun", id = `address-${pad}`;
+  const { network, instant } = cfg.pads[pad], solana = cfg.pads[pad].coin === "SOL", id = `address-${pad}`;
   const input = el("input", { id, placeholder: solana ? "Solana address" : "0x…", autocomplete: "off", spellcheck: "false", required: true });
   const button = el("button", { type: "submit" }, "Save address");
   const form = el("form", {},
@@ -228,14 +228,15 @@ function collectPanels({ pad, payout: p, coins: list }) {
   const date = (s) => new Date(s * 1000).toLocaleString("en", { weekday: "long", hour: "numeric", minute: "2-digit" });
   const rows = list.map((c) => {
     const b = el("button", { type: "button", disabled: !p.current || !!c.waiting || BigInt(c.fees) < BigInt(at.min ?? 1) }, "Collect");
-    b.addEventListener("click", busy(b, pad === "stonkfun" ? "Starting…" : "Sending…", () => api("/api/collect", { pad, repoId: c.repoId })));
+    b.addEventListener("click", busy(b, at.coin === "SOL" ? "Starting…" : "Sending…", () => api("/api/collect", { pad, repoId: c.repoId })));
     return el("div", { class: "mine" }, el("div", { class: "who" }, face(c), el("div", {}, el("a", { class: "sym", href: `#/coin/${c.repoId}/${c.pad}` }, `$${c.symbol}`), el("span", { class: "sub" }, c.repo))),
       el("div", { class: "num" }, units(c.fees, at), el("small", {}, "to collect")), b,
       c.waiting && el("p", { class: "soft way" }, `${units(c.waiting.amount, at)} is on its way to ${c.waiting.to.slice(0, 4)}…${c.waiting.to.slice(-4)}. It arrives ${c.waiting.readyAt * 1000 > Date.now() ? `after ${date(c.waiting.readyAt)}` : "in a few minutes"}.`));
   });
   return [
     el("div", { class: "panel" }, rows, pad === "pons" && el("p", { class: "soft" }, "Pons pays fees out in batches, so new trades can take a while to show up here."),
-      pad === "stonkfun" && el("p", { class: "soft" }, `StonkFun pays fees out on its own schedule, so new trades can take a while to show up here. You can collect from ${units(at.min, at)}.`)),
+      pad === "stonkfun" && el("p", { class: "soft" }, `StonkFun pays fees out on its own schedule, so new trades can take a while to show up here. You can collect from ${units(at.min, at)}.`),
+      pad === "pumpfun" && el("p", { class: "soft" }, `You can collect from ${units(at.min, at)}.`)),
     el("div", { class: "panel" },
       p.current && el("p", {}, "Fees go to ", el("span", { class: "mono" }, p.current)),
       p.pending && el("p", {}, el("span", { class: "mono" }, p.pending), ` starts working on ${date(p.readyAt)}.`),

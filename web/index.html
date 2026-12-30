@@ -52,6 +52,7 @@
         <label><input type="radio" name="pad" value="bankr"><span><b>Bankr</b>Base</span></label>
         <label><input type="radio" name="pad" value="pons"><span><b>Pons</b>Robinhood Chain</span></label>
         <label><input type="radio" name="pad" value="stonkfun"><span><b>StonkFun</b>Solana</span></label>
+        <label><input type="radio" name="pad" value="pumpfun"><span><b>pump.fun</b>Solana</span></label>
       </fieldset>
       <details class="extras">
         <summary>Add a description or links (optional)</summary>
@@ -104,6 +105,15 @@
     </dl>
     <p class="soft">On StonkFun each trade costs 1.25%, and 0.5% of the trade goes to the coin's creator. These are shares of that 0.5%. StonkFun sends it out itself, on its own schedule.</p>
     </div>
+    <div data-pad="pumpfun" hidden>
+    <h2>Where the creator fee goes</h2>
+    <div class="split two" aria-hidden="true"><i></i><i></i></div>
+    <dl class="shares two">
+      <div><dt>90%</dt><dd>You, the repo's owner</dd></div>
+      <div><dt>10%</dt><dd>ClankRepo</dd></div>
+    </dl>
+    <p class="soft">At launch, each pump.fun trade costs 1.25%, and 0.3% of the trade goes to the coin's creator. If the coin sells out its curve and moves to PumpSwap, the creator's part rises to as much as 0.95%, then shrinks as the coin grows. These are shares of the creator's part. pump.fun sets these fees, and its team can hand a coin's future fees to a new creator.</p>
+    </div>
     <h2>Which repos can launch</h2>
     <ul class="rules">
       <li>Public repos that belong to a person, not an organization</li>
@@ -121,7 +131,7 @@
 </main>
 <footer>
   <p>Coins can lose all their value. Owning one doesn't give you a share of the project.</p>
-  <p>Not affiliated with GitHub, Clanker, Bankr, Pons or StonkFun.</p>
+  <p>Not affiliated with GitHub, Clanker, Bankr, Pons, StonkFun or pump.fun.</p>
 </footer>
 </body>
 </html>

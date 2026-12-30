@@ -1,4 +1,4 @@
-// A pretend Solana holding copies of the real programs a StonkFun launch uses, so launches and withdrawals run for real,
+// A pretend Solana holding copies of the real programs StonkFun and pump.fun launches use, so launches and withdrawals run for real,
 // including the day's wait. LiteSVM, which does this, has no Windows build: `available` says whether it can run here.
 import { Connection, PublicKey, VersionedTransaction, type AccountInfo } from "@solana/web3.js";
 import type { LiteSVM as Svm } from "litesvm";
@@ -6,10 +6,12 @@ import type { LiteSVM as Svm } from "litesvm";
 const REAL = process.env.SOLANA_RPC_URL ?? "https://api.mainnet-beta.solana.com";
 export const lite = await import("litesvm").catch(() => null);
 export const available = lite !== null;
-const PROGRAMS = ["SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf", "LanMV9sAd7wArD4vJFi2qDdfnVhFxYSUg6eADduJ3uj"];
+const PROGRAMS = ["SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf", "LanMV9sAd7wArD4vJFi2qDdfnVhFxYSUg6eADduJ3uj", "6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P", "MAyhSmzXzV1pTf7LsNkrNwkWKTo4ougAJ1PPg47MD4e"];
 const COPIED = [
   "So11111111111111111111111111111111111111112", "6s1xP3hpbAfFoNtUNF8mfHsjr2Bd97JxFJRWLbL6aHuX", "4E876qZTE9FJMrBzgVtBrSrzz2TLivB5Y5QXPjB4gZL7",
   "GvAsQKFETH8YwRWxAYLFUy6L83frgHRsnw1FwC1asmJJ", "9emka7JGUqvjzXvd95KQTPBEdBU6Ds43f238jXhBvUmN",
+  // pump.fun's settings, and those of the Mayhem program its launches pass through
+  "4wTV1YmiEkRvAtNtsSGPtUrqRYQMe5SKy2uB4Jjaxnjf", "13ec7XdrjF3h3YcqBTFDSReRcUFwbCnJaAQspM4j6DDJ", "BwWK17cbHxwWBKZkUYvzxLcNQ1YVyaFezduWbtm2de6s",
 ];
 
 export async function solanaFork(squadsConfig: PublicKey) {
@@ -70,7 +72,7 @@ export async function solanaFork(squadsConfig: PublicKey) {
     getSignatureStatuses: async () => ({ value: [{ err: null, confirmationStatus: "confirmed" }] }),
   };
   return {
-    connection: connection as unknown as Connection, sent, get,
+    connection: connection as unknown as Connection, sent, get, set,
     fund: (k: PublicKey, lamports: number) => { svm.airdrop(k.toBase58() as any, BigInt(lamports) as any); },
     skip: (seconds: number) => { shift += seconds; tellTime(); },
     stop: () => { Date.now = realNow; },

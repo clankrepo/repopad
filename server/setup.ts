@@ -8,7 +8,9 @@ import { GitHub } from "./github.ts";
 import { Launchpads } from "./launchpads.ts";
 import { Logos } from "./logo.ts";
 import { brief } from "./log.ts";
-import { solanaRpc, StonkPad } from "./stonkfun.ts";
+import { PumpPad } from "./pumpfun.ts";
+import { solanaRpc } from "./solana.ts";
+import { StonkPad } from "./stonkfun.ts";
 import { FileStore, RedisStore, type Store } from "./store.ts";
 import { handler } from "./web.ts";
 
@@ -47,7 +49,7 @@ export function setup(env: NodeJS.ProcessEnv, serverless: boolean) {
     pads.push(new BankrChain(need("BASE_RPC_URL"), bankrPad, BigInt(id), key, store, env.BANKR_FORK === "1"));
   }
   if (ponsPad !== null) pads.push(new PonsChain(need("PONS_RPC_URL"), ponsPad, key, store));
-  // StonkFun is switched on by the bot's Solana key. A limit of 0 pauses launches and still lets owners collect.
+  // StonkFun and pump.fun are switched on by the bot's Solana key. A limit of 0 pauses launches and still lets owners collect.
   if (env.SOLANA_BOT_KEY?.trim()) {
     const address = (k: string) => { try { return new PublicKey(need(k)); } catch { throw new Error(`Set ${k} to a Solana address`); } };
     let bot: Keypair;
@@ -56,7 +58,8 @@ export function setup(env: NodeJS.ProcessEnv, serverless: boolean) {
     if (!Number.isInteger(dailyLimit) || dailyLimit < 0) throw new Error("SOLANA_DAILY_LIMIT isn't a whole number");
     const admin = address("SOLANA_ADMIN"), treasury = address("SOLANA_TREASURY");
     if (admin.equals(bot.publicKey)) throw new Error("SOLANA_ADMIN must not be the bot");
-    pads.push(new StonkPad(solanaRpc(need("SOLANA_RPC_URL")), bot, store, { admin, treasury, dailyLimit, api: env.STONKFUN_API }));
+    const rpc = solanaRpc(need("SOLANA_RPC_URL")), o = { admin, treasury, dailyLimit };
+    pads.push(new StonkPad(rpc, bot, store, { ...o, api: env.STONKFUN_API }), new PumpPad(rpc, bot, store, o));
   }
   const chain = new Launchpads(pads, env.SET_ASIDE, env.EXTRA_LAUNCH);
   const avatars = env.AVATARS ?? "https://avatars.githubusercontent.com";
