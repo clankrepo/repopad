@@ -55,7 +55,7 @@ export function setup(env: NodeJS.ProcessEnv, serverless: boolean) {
   const gh = new GitHub(api, need("GITHUB_BOT_TOKEN"));
   const web = env.GITHUB_WEB ?? "https://github.com";
   const logos = new Logos(store, { web, hidden: env.HIDDEN_LOGOS });
-  const feed = new Feed(chain, gh, store, logos, env.DEX_API);
+  const feed = new Feed(chain, gh, store, logos, env.DEX_API, env.HIDDEN_COINS);
   const bot = new Bot(gh, chain, store, logos, {
     handle, site, avatars, testRepo: env.TEST_REPO?.trim() || undefined, log: (s) => console.log("bot:", s),
   });

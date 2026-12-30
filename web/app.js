@@ -116,7 +116,7 @@ function feedRow(c) {
 function drawFeed() {
   if (!coins) return;
   const q = $("search").value.trim().toLowerCase().replace(/^\$/, "");
-  const list = coins.filter((c) => !q || [c.symbol, c.name, repoOf(c), c.token, padOf(c).name].some((x) => x.toLowerCase().includes(q))).sort(orders[sort]);
+  const list = coins.filter((c) => !c.hidden).filter((c) => !q || [c.symbol, c.name, repoOf(c), c.token, padOf(c).name].some((x) => x.toLowerCase().includes(q))).sort(orders[sort]);
   $("feed").replaceChildren(...(list.length ? list.slice(0, shown).map(feedRow)
     : [q ? el("li", { class: "empty" }, `Nothing matches "${q}".`)
       : el("li", { class: "empty" }, el("p", {}, "No coins yet. The first repo owner to launch will be at the top of this page."), el("a", { class: "button", href: "#/launch" }, "Launch a coin"))]));

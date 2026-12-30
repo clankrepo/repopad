@@ -16,7 +16,9 @@ export type RepoFacts = {
   weeks?: number[];
 };
 export type Market = { usd: number | null; change24h: number | null; volume24h: number | null };
-export type FeedItem = Coin & { facts: RepoFacts | null; market: Market | null; logo: boolean };
+export type FeedItem = Coin & { facts: RepoFacts | null; market: Market | null; logo: boolean;
+  /** Left out of the home page. Its own page still works. */
+  hidden?: boolean };
 
 const STALE = 30 * 60_000;
 const PER_RUN = 40; // two GitHub calls each
@@ -28,9 +30,11 @@ export class Feed {
   private store: Store;
   private logos: Logos;
   private dex: string;
+  private hidden: Set<string>;
   private cache: { at: number; items: Promise<FeedItem[]> } | null = null;
 
-  constructor(chain: Feed["chain"], gh: GitHub, store: Store, logos: Logos, dex = "https://api.dexscreener.com") {
+  constructor(chain: Feed["chain"], gh: GitHub, store: Store, logos: Logos, dex = "https://api.dexscreener.com", hidden = "") {
+    this.hidden = new Set(hidden.split(",").map((x) => x.trim()).filter(Boolean));
     this.chain = chain; this.gh = gh; this.store = store; this.logos = logos; this.dex = dex;
   }
 
@@ -82,7 +86,7 @@ export class Feed {
   private async build(): Promise<FeedItem[]> {
     const [coins, facts, logos] = await Promise.all([this.chain.coins(), this.saved(), this.logos.ids()]);
     const markets = await this.markets(coins.slice(0, 300));
-    return coins.map((c) => ({ ...c, facts: facts[c.repoId] ?? null, market: markets.get(c.token.toLowerCase()) ?? null, logo: logos.has(c.repoId) }));
+    return coins.map((c) => ({ ...c, facts: facts[c.repoId] ?? null, market: markets.get(c.token.toLowerCase()) ?? null, logo: logos.has(c.repoId), ...(this.hidden.has(c.repoId) ? { hidden: true } : {}) }));
   }
 
   /** The feed still works without prices, so a DexScreener problem is never an error for visitors. */

@@ -32,7 +32,7 @@ async function setup(t: TestContext, n: number, dex: RequestListener) {
   const coins = Array.from({ length: n }, (_, i) => coin(i + 1));
   const store = new FileStore(join(mkdtempSync(join(tmpdir(), "rc-feed-")), "s.json"));
   const feed = new Feed({ coins: async () => coins } as any, gh as any, store, new Logos(store), `http://127.0.0.1:${(server.address() as AddressInfo).port}`);
-  return { feed, gh, asked, coins };
+  return { feed, gh, asked, coins, store };
 }
 
 test("a coin shows its repo's current name and activity, and the deepest market", async (t) => {
@@ -104,4 +104,10 @@ test("preview coins are unmistakably examples", () => {
     assert.match(c.token, /^0x0+$/);
     assert.equal(c.facts!.weeks!.length, 52);
   }
+});
+
+test("a hidden coin is marked, and stays available to its own page", async (t) => {
+  const { coins, store } = await setup(t, 2, (_q, r) => r.end("[]"));
+  const feed = new Feed({ coins: async () => coins } as any, {} as any, store, new Logos(store), "http://127.0.0.1:1", " 2, 9");
+  assert.deepEqual((await feed.list()).map((c) => [c.repoId, c.hidden]), [["1", undefined], ["2", true]]);
 });
