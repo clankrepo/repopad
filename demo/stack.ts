@@ -1,4 +1,4 @@
-// Everything running locally: a Base fork, the pad, a pretend GitHub, the bot and the site. Needs `anvil` and a
+// Everything running locally: forks of Base and Robinhood Chain, both pads, a pretend GitHub, the bot and the site. Needs `anvil` and a
 // compiled contracts/out (forge build).
 import { spawn } from "node:child_process";
 import { mkdtempSync, readFileSync } from "node:fs";
@@ -6,13 +6,15 @@ import { createServer as createSite, type Server } from "node:http";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createPublicClient, createTestClient, createWalletClient, http, parseEther, publicActions, type Abi, type Address, type Hex } from "viem";
+import { createPublicClient, createTestClient, createWalletClient, encodeAbiParameters, http, keccak256, parseEther, publicActions, type Abi, type Address, type Chain, type Hex } from "viem";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
-import { base } from "viem/chains";
+import { base, robinhood } from "viem/chains";
 import { Bot } from "../server/bot.ts";
-import { Chain } from "../server/chain.ts";
+import { ponsFactoryAbi } from "../server/abi.ts";
+import { ClankerChain, PonsChain, type Coin } from "../server/chain.ts";
 import { Feed } from "../server/feed.ts";
 import { GitHub } from "../server/github.ts";
+import { Launchpads } from "../server/launchpads.ts";
 import { Logos } from "../server/logo.ts";
 import { FileStore } from "../server/store.ts";
 import { handler } from "../server/web.ts";
@@ -21,6 +23,7 @@ import { FakeGitHub } from "./fake-github.ts";
 const FACTORY = "0x572e88D3cD7f23E4241EB6ceDD96667271bF09A0";
 const ESCROW = "0x5dd237d1f716C65426CCd2FAe82B95109825FA61";
 const WETH = "0x4200000000000000000000000000000000000006";
+const PONS_FACTORY = "0x134216dE473810945cD63d6c874e7a5c42E64ced";
 const artifact = (path: string) => {
   const a = JSON.parse(readFileSync(new URL(`../contracts/out/${path}.json`, import.meta.url), "utf8"));
   return { abi: a.abi as Abi, bytecode: a.bytecode.object as Hex };
@@ -32,21 +35,16 @@ const freePort = () => new Promise<number>((done) => {
   });
 });
 
-export async function startStack(o: {
-  port?: number; log?: (s: string) => void;
-  /** Use the real GitHub for comments, in one repo only. Sign-in stays pretend. */
-  live?: { github: GitHub; handle: string; repo: string };
-} = {}) {
-  const rpcPort = await freePort();
-  const upstream = process.env.BASE_RPC_URL ?? "https://mainnet.base.org";
-  const anvil = spawn("anvil", ["--fork-url", upstream, "--port", String(rpcPort), "--silent", "--chain-id", "8453"], { stdio: "ignore" });
-  const rpc = `http://127.0.0.1:${rpcPort}`;
+type Actor = { key: Hex; account: ReturnType<typeof privateKeyToAccount> };
+/** One local fork. `actors` get 100 ETH on it. */
+async function fork(chain: Chain, upstream: string, actors: Actor[]) {
+  const port = await freePort();
+  const anvil = spawn("anvil", ["--fork-url", upstream, "--port", String(port), "--silent", "--chain-id", String(chain.id)], { stdio: "ignore" });
+  const rpc = `http://127.0.0.1:${port}`;
   const transport = http(rpc, { timeout: 60_000 });
-  const pub = createPublicClient({ chain: base, transport, pollingInterval: 200 });
-  const test = createTestClient({ chain: base, mode: "anvil", transport }).extend(publicActions);
-  const gh = new FakeGitHub();
-  let server: Server | undefined;
-  const stop = () => { server?.closeAllConnections(); server?.close(); gh.close(); anvil.kill(); };
+  const pub = createPublicClient({ chain, transport, pollingInterval: 200 });
+  const test = createTestClient({ chain, mode: "anvil", transport }).extend(publicActions);
+  const wallet = (a: Actor) => createWalletClient({ chain, transport, account: a.account });
   try {
     for (let n = 0; ; n++) {
       if (anvil.exitCode !== null) throw new Error("anvil stopped");
@@ -54,62 +52,118 @@ export async function startStack(o: {
       if (n > 60) throw new Error("anvil didn't start");
       await new Promise((r) => setTimeout(r, 500));
     }
-    // fresh keys: anvil's well-known accounts carry delegated code on Base
-    const actor = async () => {
-      const key = generatePrivateKey();
-      const account = privateKeyToAccount(key);
-      await test.setBalance({ address: account.address, value: parseEther("100") });
-      return { key, account, wallet: createWalletClient({ chain: base, transport, account }) };
-    };
-    const [owner, botWallet, trader] = [await actor(), await actor(), await actor()];
+    await Promise.all(actors.map((a) => test.setBalance({ address: a.account.address, value: parseEther("100") })));
+  } catch (e) {
+    anvil.kill();
+    throw e;
+  }
+  const deploy = async (from: Actor, path: string, args: unknown[]): Promise<Address> => {
+    const hash = await wallet(from).deployContract({ ...artifact(path), args });
+    return (await pub.waitForTransactionReceipt({ hash })).contractAddress!;
+  };
+  let swapper: Address | undefined;
+  /** Real swaps through a coin's live pool. Trade after the anti-snipe window. */
+  const buy = async (trader: Actor, key: { currency0: Address; currency1: Address; fee: number; tickSpacing: number; hooks: Address }, manager: Address, ethEach: string, times: number) => {
+    swapper ??= await deploy(trader, "ClankRepoFork.t.sol/Swapper", [manager]);
+    for (let n = 0; n < times; n++) {
+      const hash = await wallet(trader).writeContract({
+        address: swapper, abi: artifact("ClankRepoFork.t.sol/Swapper").abi, functionName: "buy",
+        args: [key, trader.account.address], value: parseEther(ethEach),
+      });
+      if ((await pub.waitForTransactionReceipt({ hash })).status !== "success") throw new Error("buy failed");
+    }
+  };
+  const skip = async (seconds: number) => {
+    await test.increaseTime({ seconds });
+    await test.mine({ blocks: 1 });
+  };
+  return { rpc, pub, test, deploy, buy, skip, stop: () => anvil.kill() };
+}
+
+export async function startStack(o: {
+  port?: number; log?: (s: string) => void;
+  /** Use the real GitHub for comments, in one repo only. Sign-in stays pretend. */
+  live?: { github: GitHub; handle: string; repo: string };
+} = {}) {
+  const gh = new FakeGitHub();
+  let server: Server | undefined;
+  // fresh keys: anvil's well-known accounts carry delegated code on Base
+  const actor = (): Actor => { const key = generatePrivateKey(); return { key, account: privateKeyToAccount(key) }; };
+  const actors = [actor(), actor(), actor()] as const;
+  const [owner, botWallet, trader] = actors;
+  const forks = await Promise.allSettled([
+    fork(base, process.env.BASE_RPC_URL ?? "https://mainnet.base.org", [...actors]),
+    fork(robinhood, process.env.PONS_RPC_URL ?? "https://rpc.mainnet.chain.robinhood.com", [...actors]),
+  ]);
+  const stop = () => {
+    server?.closeAllConnections(); server?.close(); gh.close();
+    for (const f of forks) if (f.status === "fulfilled") f.value.stop();
+  };
+  try {
+    const [B, P] = forks.map((f) => { if (f.status === "rejected") throw f.reason; return f.value; }) as [Awaited<ReturnType<typeof fork>>, Awaited<ReturnType<typeof fork>>];
     const treasury = privateKeyToAccount(generatePrivateKey()).address;
-    const deploy = async (path: string, args: unknown[]): Promise<Address> => {
-      const hash = await owner.wallet.deployContract({ ...artifact(path), args });
-      return (await pub.waitForTransactionReceipt({ hash })).contractAddress!;
-    };
-    const pad = await deploy("ClankRepoPad.sol/ClankRepoPad", [owner.account.address, botWallet.account.address, FACTORY, ESCROW, WETH, treasury, 25]);
+    const [pad, ponsPad] = await Promise.all([
+      B.deploy(owner, "ClankRepoPad.sol/ClankRepoPad", [owner.account.address, botWallet.account.address, FACTORY, ESCROW, WETH, treasury, 25]),
+      P.deploy(owner, "PonsRepoPad.sol/PonsRepoPad", [owner.account.address, botWallet.account.address, PONS_FACTORY, treasury, 25]),
+    ]);
 
     await gh.listen();
     const port = o.port ?? (await freePort());
     const site = `http://localhost:${port}`;
     const store = new FileStore(join(mkdtempSync(join(tmpdir(), "clank-repo-")), "bot.json"));
-    const chain = new Chain(rpc, pad, botWallet.key, store);
+    const chain = new Launchpads([new ClankerChain(B.rpc, pad, botWallet.key, store), new PonsChain(P.rpc, ponsPad, botWallet.key, store)]);
     const github = o.live?.github ?? new GitHub(gh.url, "bot-token");
     const logos = new Logos(store, o.live ? {} : { web: gh.url });
     const feed = new Feed(chain, github, store, logos);
+    const avatars = o.live ? "https://avatars.githubusercontent.com" : gh.url;
     const bot = new Bot(github, chain, store, logos, {
-      handle: o.live?.handle ?? gh.bot.login, testRepo: o.live?.repo, site, log: o.log,
+      handle: o.live?.handle ?? gh.bot.login, testRepo: o.live?.repo, site, avatars, log: o.log,
     });
     server = createSite(handler(chain, feed, store, logos, {
-      site, handle: o.live?.handle ?? gh.bot.login, secret: generatePrivateKey(),
-      avatars: o.live ? "https://avatars.githubusercontent.com" : gh.url, explorer: "https://basescan.org",
+      site, handle: o.live?.handle ?? gh.bot.login, secret: generatePrivateKey(), avatars,
       oauth: { clientId: "demo", clientSecret: "demo-secret", web: gh.url, api: gh.url },
     }));
     await new Promise<void>((done, fail) => server!.once("error", fail).listen(port, done));
 
-    /** Real swaps through the coin's live Clanker v5 pool, past the anti-snipe window. */
-    let swapper: Address | undefined;
-    const trade = async (token: Address, ethEach: string, times: number) => {
-      const read = (functionName: string) => pub.readContract({
-        address: FACTORY, functionName, abi: artifact("IClankerV5.sol/IClankerV5FactoryPool").abi,
-      });
-      const [hooks, tickSpacing, pm] = await Promise.all([read("hook"), read("tickSpacing"), read("poolManager")]);
-      swapper ??= await deploy("ClankRepoFork.t.sol/Swapper", [pm]);
-      const key = { currency0: `0x${"0".repeat(40)}`, currency1: token, fee: 0, tickSpacing, hooks };
-      for (let n = 0; n < times; n++) {
-        const hash = await trader.wallet.writeContract({
-          address: swapper, abi: artifact("ClankRepoFork.t.sol/Swapper").abi, functionName: "buy",
-          args: [key, trader.account.address], value: parseEther(ethEach),
-        });
-        const r = await pub.waitForTransactionReceipt({ hash });
-        if (r.status !== "success") throw new Error("buy failed");
+    const ZERO: Address = `0x${"0".repeat(40)}`;
+    const ponsKey = async (token: Address) => {
+      const at = { address: PONS_FACTORY, abi: ponsFactoryAbi } as const;
+      const [l, hooks] = await Promise.all([
+        P.pub.readContract({ ...at, functionName: "getLaunchedToken", args: [token] }), P.pub.readContract({ ...at, functionName: "hookOf", args: [token] }),
+      ]);
+      return { currency0: ZERO, currency1: token, fee: l.poolFee, tickSpacing: l.tickSpacing, hooks };
+    };
+    const trade = async (c: Pick<Coin, "pad" | "token">, ethEach: string, times: number) => {
+      if (c.pad === "pons") {
+        const manager = await P.pub.readContract({ address: PONS_FACTORY, abi: ponsFactoryAbi, functionName: "poolManager" });
+        return P.buy(trader, await ponsKey(c.token), manager, ethEach, times);
       }
+      const read = (functionName: string) => B.pub.readContract({
+        address: FACTORY, functionName, abi: artifact("IClankerV5.sol/IClankerV5FactoryPool").abi,
+      }) as Promise<any>;
+      const [hooks, tickSpacing, manager] = await Promise.all([read("hook"), read("tickSpacing"), read("poolManager")]);
+      await B.buy(trader, { currency0: ZERO, currency1: c.token, fee: 0, tickSpacing, hooks }, manager, ethEach, times);
     };
-    const skip = async (seconds: number) => {
-      await test.increaseTime({ seconds });
-      await test.mine({ blocks: 1 });
+    /** Does what Pons' operator does on its own schedule: credits a coin's fees to its vault. */
+    const sweep = async (token: Address) => {
+      const k = await ponsKey(token);
+      const abi = artifact("PonsRepoFork.t.sol/IPonsHook").abi;
+      const account = (await P.pub.readContract({ address: k.hooks, abi, functionName: "feeSweepOperator" })) as Address;
+      await P.test.impersonateAccount({ address: account });
+      await P.test.setBalance({ address: account, value: parseEther("1") });
+      const id = keccak256(encodeAbiParameters(
+        [{ type: "address" }, { type: "address" }, { type: "uint24" }, { type: "int24" }, { type: "address" }],
+        [k.currency0, k.currency1, k.fee, k.tickSpacing, k.hooks],
+      ));
+      const wallet = createWalletClient({ chain: robinhood, transport: http(P.rpc), account });
+      const hash = await wallet.writeContract({ address: k.hooks, abi, functionName: "sweepPoolFees", args: [id, 0n] });
+      if ((await P.pub.waitForTransactionReceipt({ hash })).status !== "success") throw new Error("sweep failed");
     };
-    return { gh, chain, bot, feed, site, pad, pub, rpc, botKey: botWallet.key, trade, skip, stop };
+    const skip = async (seconds: number) => { await Promise.all([B.skip(seconds), P.skip(seconds)]); };
+    return {
+      gh, chain, bot, feed, site, pad, ponsPad, pub: B.pub, ponsPub: P.pub, rpc: B.rpc, ponsRpc: P.rpc,
+      botKey: botWallet.key, trade, sweep, skip, stop,
+    };
   } catch (e) {
     stop();
     throw e;

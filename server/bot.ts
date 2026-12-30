@@ -2,15 +2,17 @@ import { parseCommand } from "./command.ts";
 import { GitHubError, type Comment, type GitHub, type Mention } from "./github.ts";
 import { BadLogo, type Logos } from "./logo.ts";
 import { brief } from "./log.ts";
+import type { LaunchOrder } from "./chain.ts";
+import { describe, PADS, type PadId } from "./pads.ts";
 import type { Store } from "./store.ts";
 import { judge, MAX_LAUNCHES_PER_ACCOUNT_PER_DAY } from "./rules.ts";
 
 export type Launcher = {
-  isLaunched(repoId: number): Promise<boolean>;
-  tokenOf(repoId: number): Promise<string>;
+  find(repoId: number): Promise<{ pad: PadId; token: string } | null>;
   launchesInLastDay(accountId: number): Promise<number>;
-  roomToday(): Promise<boolean>;
-  launch(i: { repoId: number; accountId: number; repo: string; name: string; symbol: string; contractURI: string }): Promise<string>;
+  roomToday(pad: PadId): Promise<boolean>;
+  /** undefined if this launchpad isn't switched on. */
+  get(pad: PadId): { launch(i: LaunchOrder): Promise<string> } | undefined;
 };
 type State = { threads: (Mention & { failingSince?: number })[]; done: number[]; tries: Record<string, number>;
   /** The bot's own repos: ignore anything said before `from`, and look for news since `seen`. */
@@ -25,7 +27,7 @@ export class Bot {
   private gh: GitHub;
   private chain: Launcher;
   private o: {
-    handle: string; site: string; log?: (s: string) => void;
+    handle: string; site: string; avatars: string; log?: (s: string) => void;
     /** Test mode: act only in this repo ("owner/name"), and mark every reply as a test. */
     testRepo?: string;
   };
@@ -157,20 +159,26 @@ export class Bot {
       return;
     }
     if (!cmd) return;
-    if (await this.chain.isLaunched(repo.id)) {
-      const token = await this.chain.tokenOf(repo.id);
-      await say(`This repo already has its coin${this.o.testRepo ? "." : `: ${this.link(token)}`}`);
+    const coin = await this.chain.find(repo.id);
+    if (coin) {
+      await say(`This repo already has its coin${this.o.testRepo ? "." : `: ${PADS[coin.pad].trade}${coin.token}`}`);
       return;
     }
     if (cmd.kind === "invalid") {
       await say(`${cmd.reason}\n\nTry: \`@${this.o.handle} launch FASTDB\``);
       return;
     }
+    const at = this.chain.get(cmd.pad);
+    const { name: padName, network, trade } = PADS[cmd.pad];
+    if (!at) {
+      await say(`Launching on ${padName} isn't open yet.`);
+      return;
+    }
     if ((await this.chain.launchesInLastDay(repo.owner.id)) >= MAX_LAUNCHES_PER_ACCOUNT_PER_DAY) {
       await say(`Each account can launch ${MAX_LAUNCHES_PER_ACCOUNT_PER_DAY} coins a day. Please try again tomorrow.`);
       return;
     }
-    if (!(await this.chain.roomToday())) {
+    if (!(await this.chain.roomToday(cmd.pad))) {
       await say(`All of today's launches are taken. Post the command again after 00:00 UTC and I'll try then.`);
       return;
     }
@@ -183,17 +191,18 @@ export class Bot {
       await say(e.message);
       return;
     }
-    const token = await this.chain.launch({
+    const token = await at.launch({
       repoId: repo.id, accountId: repo.owner.id, repo: repo.full_name, name, symbol: cmd.symbol,
-      contractURI: `${this.o.site}/meta/${repo.id}`,
+      contractURI: `${this.o.site}/meta/${repo.id}`, description: describe(repo.full_name),
+      logo: cmd.image ? `${this.o.site}/logo/${repo.id}` : `${this.o.avatars}/u/${repo.owner.id}`,
     });
     this.o.log?.(`launched ${cmd.symbol} for ${repo.full_name}: ${token}`);
     if (this.o.testRepo) {
-      await say(`$${cmd.symbol} launched on a private test copy of Base.`);
+      await say(`$${cmd.symbol} launched on a private test copy of ${network}.`);
       return;
     }
     await say(
-      `**$${cmd.symbol} is live on Base.** ${this.link(token)}\n\nToken: \`${token}\`\n\n` +
+      `**$${cmd.symbol} is live on ${cmd.pad === "pons" ? `Pons, on ${network}` : network}.** ${trade}${token}\n\nToken: \`${token}\`\n\n` +
         `Your share of trading fees builds up under your GitHub account. Collect it at ${this.o.site}/#/collect\n\n` +
         `See it in the feed: ${this.o.site}/#/coin/${repo.id}`,
     );
@@ -203,6 +212,4 @@ export class Bot {
     const mark = "**Test only. No real coin exists, so please don't buy anything using this name.**\n\n";
     return this.gh.reply(repo, issue, this.o.testRepo ? mark + text : text);
   }
-
-  private link = (token: string) => `https://www.clanker.world/clanker/${token}`;
 }

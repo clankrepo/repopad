@@ -29,7 +29,7 @@ before(async () => {
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
   site = `http://localhost:${(server.address() as { port: number }).port}`;
   Object.assign(process.env, {
-    PAD_ADDRESS: s.pad, BOT_PRIVATE_KEY: s.botKey, BASE_RPC_URL: s.rpc, SITE_URL: site, SESSION_SECRET: "s".repeat(40),
+    PAD_ADDRESS: s.pad, PONS_PAD_ADDRESS: s.ponsPad, PONS_RPC_URL: s.ponsRpc, BOT_PRIVATE_KEY: s.botKey, BASE_RPC_URL: s.rpc, SITE_URL: site, SESSION_SECRET: "s".repeat(40),
     BOT_HANDLE: s.gh.bot.login, GITHUB_BOT_TOKEN: "bot-token", GITHUB_CLIENT_ID: "demo", GITHUB_CLIENT_SECRET: "demo-secret",
     GITHUB_API: s.gh.url, GITHUB_WEB: s.gh.url, AVATARS: s.gh.url, CRON_SECRET: CRON,
     KV_REST_API_URL: redis.url, KV_REST_API_TOKEN: "redis-token",
@@ -45,9 +45,9 @@ const cron = async (auth?: string) => {
 test("cron is private, never overlaps, and the site works across machines", { timeout: 120_000 }, async () => {
   for (const bad of [undefined, "Bearer ", "Bearer undefined", `Bearer ${CRON}x`]) assert.equal((await cron(bad)).status, 401);
 
-  for (const [name, id] of [["fastdb", 73], ["tinyqueue", 74]] as const) {
+  for (const [name, id, on] of [["fastdb", 73, ""], ["tinyqueue", 74, " on pons"]] as const) {
     s.gh.addRepo(ada, name, id);
-    s.gh.say(`demo-ada/${name}`, 1, ada, `@${s.gh.bot.login} launch ${name.slice(0, 6)}`);
+    s.gh.say(`demo-ada/${name}`, 1, ada, `@${s.gh.bot.login} launch ${name.slice(0, 6)}${on}`);
   }
   const runs = await Promise.all([cron(`Bearer ${CRON}`), cron(`Bearer ${CRON}`)]);
   assert.deepEqual(runs.map((r) => r.status), [200, 200]);
@@ -68,9 +68,9 @@ test("cron is private, never overlaps, and the site works across machines", { ti
   const cookie = c.headers.getSetCookie().find((x) => x.startsWith("session="))!.split(";")[0]!;
   const wallet = privateKeyToAccount(generatePrivateKey()).address;
   const ask = () => fetch(`${site}/api/payout`, {
-    method: "POST", headers: { cookie, origin: site, "content-type": "application/json" }, body: JSON.stringify({ address: wallet }),
+    method: "POST", headers: { cookie, origin: site, "content-type": "application/json" }, body: JSON.stringify({ pad: "clanker", address: wallet }),
   });
   const twice = await Promise.all([ask(), ask()]);
   assert.deepEqual(twice.map((x) => x.status).sort(), [200, 429], "the one-a-minute limit holds across machines");
-  assert.equal((await s.chain.payoutOf(ada.id)).pending, wallet);
+  assert.equal((await s.chain.get("clanker")!.payoutOf(ada.id)).pending, wallet);
 });

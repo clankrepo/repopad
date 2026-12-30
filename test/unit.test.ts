@@ -6,11 +6,14 @@ import { after, before, beforeEach, test } from "node:test";
 import { concat, encodeAbiParameters, getContractAddress, keccak256 } from "viem";
 import { FakeGitHub } from "../demo/fake-github.ts";
 import { Bot, type Launcher } from "../server/bot.ts";
+import type { LaunchOrder } from "../server/chain.ts";
 import { parseCommand } from "../server/command.ts";
 import { GitHub, GitHubError } from "../server/github.ts";
+import { Launchpads } from "../server/launchpads.ts";
 import { identify, Logos } from "../server/logo.ts";
 import { brief } from "../server/log.ts";
 import { mineSalt } from "../server/mine.ts";
+import type { PadId } from "../server/pads.ts";
 import { open, seal } from "../server/session.ts";
 import { FileStore } from "../server/store.ts";
 
@@ -18,9 +21,22 @@ const B = "clankrepo";
 const p = (s: string) => parseCommand(s, B);
 
 test("reads the command", () => {
-  assert.deepEqual(p("@clankrepo launch FASTDB"), { kind: "launch", symbol: "FASTDB" });
-  assert.deepEqual(p("Hi!\r\n  @ClankRepo  LAUNCH $fastdb  Fast DB \r\nthanks"), { kind: "launch", symbol: "FASTDB", name: "Fast DB" });
-  assert.deepEqual(p('@clankrepo launch FAST "Fast DB"'), { kind: "launch", symbol: "FAST", name: "Fast DB" });
+  assert.deepEqual(p("@clankrepo launch FASTDB"), { kind: "launch", pad: "clanker", symbol: "FASTDB" });
+  assert.deepEqual(p("Hi!\r\n  @ClankRepo  LAUNCH $fastdb  Fast DB \r\nthanks"), { kind: "launch", pad: "clanker", symbol: "FASTDB", name: "Fast DB" });
+  assert.deepEqual(p('@clankrepo launch FAST "Fast DB"'), { kind: "launch", pad: "clanker", symbol: "FAST", name: "Fast DB" });
+});
+test("reads which launchpad to use, and asks when it isn't clear", () => {
+  const pons = { kind: "launch", pad: "pons", symbol: "FASTDB" };
+  for (const s of ["FASTDB on pons", "$fastdb ON Pons.", "on pons FASTDB", "FASTDB on ponsfamily.com", "FASTDB   on   pons  ", `FASTDB on pons ![x](${AT})`]) {
+    const { image: _, ...got } = p(`@clankrepo launch ${s}`) as any;
+    assert.deepEqual(got, pons, s);
+  }
+  assert.deepEqual(p('@clankrepo launch FASTDB "Fast DB" on pons'), { ...pons, name: "Fast DB" });
+  assert.deepEqual(p("@clankrepo launch FASTDB Fast DB on clanker"), { ...pons, pad: "clanker", name: "Fast DB" });
+  assert.deepEqual(p("@clankrepo launch FASTDB Always On"), { ...pons, pad: "clanker", name: "Always On" });
+  for (const s of ["FASTDB pons", "FASTDB Pons", "FASTDB on pump", "FASTDB via pons", "FASTDB Fast on pons please", "on pons", "PONS on pons"]) {
+    assert.equal(p(`@clankrepo launch ${s}`)?.kind, "invalid", s);
+  }
 });
 test("ignores talk about the command", () => {
   for (const s of [
@@ -37,13 +53,13 @@ test("refuses bad tickers and names", () => {
 });
 const ASSET = "8c8ce705-e76c-4fd7-a082-3a2c3ab163cf", AT = `https://github.com/user-attachments/assets/${ASSET}`;
 test("reads an attached picture, wherever GitHub puts it", () => {
-  const want = { kind: "launch", symbol: "TOAD", image: ASSET };
+  const want = { kind: "launch", pad: "clanker", symbol: "TOAD", image: ASSET };
   for (const s of [
     `TOAD![image](${AT})`, `TOAD ![image](${AT})`, `TOAD\n\n![my toad (1)](${AT} "x")`, `TOAD\r\n<img width="4" alt="Image" src="${AT}" />`,
     `TOAD ![a](https://evil.example/x.png) ![b](${AT})`,
   ]) assert.deepEqual(p(`@clankrepo launch ${s}`), want, s);
   assert.deepEqual(p(`@clankrepo launch TOAD The Toad ![image](${AT})`), { ...want, name: "The Toad" });
-  assert.deepEqual(p(`![image](${AT})\n@clankrepo launch TOAD`), { kind: "launch", symbol: "TOAD" }, "a picture before the command isn't the logo");
+  assert.deepEqual(p(`![image](${AT})\n@clankrepo launch TOAD`), { kind: "launch", pad: "clanker", symbol: "TOAD" }, "a picture before the command isn't the logo");
   for (const u of ["https://evil.example/a.png", `${AT}/../x`, `https://github.com.evil.example/user-attachments/assets/${ASSET}`, `http://127.0.0.1/user-attachments/assets/${ASSET}`]) {
     assert.equal(p(`@clankrepo launch TOAD ![i](${u})`)?.kind, "invalid", u);
   }
@@ -52,6 +68,7 @@ test("hostile text is read quickly", () => {
   const t = Date.now();
   for (const x of ["![", "<img ", "![a](", "<img src=", "![a](b(", "<img src="]) p(`@clankrepo launch TOAD ${x.repeat(65_000 / x.length)}`);
   p(`@clankrepo launch TOAD <img ${" ".repeat(65_000)}`); p(`@clankrepo launch TOAD <img ${" src=".repeat(13_000)}>`);
+  p(`@clankrepo launch TOAD${" ".repeat(65_000)}x on${" ".repeat(65_000)}x`); p(`@clankrepo launch TOAD ${"on ".repeat(21_000)}`);
   assert.ok(Date.now() - t < 1500, `${Date.now() - t} ms`);
 });
 const png = (w: number, h: number) => {
@@ -93,21 +110,22 @@ test("mined salts match CREATE2 and end in cccc", async () => {
 // ------------------------------------------------------------------ the bot against a pretend GitHub over HTTP
 const ada = { id: 501, login: "ada", type: "User" };
 const eve = { id: 666, login: "eve", type: "User" };
-let gh: FakeGitHub, launched: Map<number, string>, calls: { symbol: string; name: string; accountId: number }[], failing: number, full: boolean, stateFile: string;
+let gh: FakeGitHub, launched: Map<number, string>, ponsOff = false, calls: (LaunchOrder & { pad: PadId })[], failing: number, full: boolean, stateFile: string;
 const chain: Launcher = {
-  isLaunched: async (id) => launched.has(id),
-  tokenOf: async (id) => launched.get(id)!,
+  find: async (id) => (launched.has(id) ? { pad: calls.find((c) => c.repoId === id)?.pad ?? "clanker", token: launched.get(id)! } : null),
   launchesInLastDay: async (acc) => calls.filter((c) => c.accountId === acc).length,
   roomToday: async () => !full,
-  launch: async (i) => {
-    if (failing > 0) { failing--; throw new Error("rpc down"); }
-    calls.push(i);
-    launched.set(i.repoId, `0xTOKEN${i.repoId}`);
-    return launched.get(i.repoId)!;
-  },
+  get: (pad) => (pad === "pons" && ponsOff ? undefined : {
+    launch: async (i) => {
+      if (failing > 0) { failing--; throw new Error("rpc down"); }
+      calls.push({ ...i, pad });
+      launched.set(i.repoId, `0xTOKEN${i.repoId}`);
+      return launched.get(i.repoId)!;
+    },
+  }),
 };
 const logos = () => new Logos(new FileStore(stateFile), { web: gh.url });
-const newBot = () => new Bot(new GitHub(gh.url, "bot-token"), chain, new FileStore(stateFile), logos(), { handle: B, site: "http://site" });
+const newBot = () => new Bot(new GitHub(gh.url, "bot-token"), chain, new FileStore(stateFile), logos(), { handle: B, site: "http://site", avatars: "http://avatars" });
 before(async () => { gh = await new FakeGitHub().listen(); });
 after(() => gh.close());
 beforeEach(() => {
@@ -212,7 +230,7 @@ test("test mode acts in one repo only and marks its replies", async () => {
   gh.say("ada/other", 1, ada, cmd);
   gh.say("ada/db", 1, ada, cmd);
   gh.say("ada/db", 1, ada, cmd);
-  const bot = new Bot(new GitHub(gh.url, "bot-token"), chain, new FileStore(stateFile), logos(), { handle: B, site: "http://site", testRepo: "Ada/DB" });
+  const bot = new Bot(new GitHub(gh.url, "bot-token"), chain, new FileStore(stateFile), logos(), { handle: B, site: "http://site", avatars: "http://avatars", testRepo: "Ada/DB" });
   await bot.tick();
   assert.equal(calls.length, 1);
   assert.equal(gh.replies("ada/other").length, 0);
@@ -276,6 +294,55 @@ test("the bot's account can launch from its own repo, but nothing said before th
   for (let i = 0; i < 3; i++) await newBot().tick();
   assert.deepEqual(calls.map((c) => [c.symbol, c.name]), [["COOLCAT", "Cool Cat"]]);
   assert.equal(gh.comments.filter((c) => c.repo === "ClankRepo/mine" && /is live/.test(c.body)).length, 1);
+});
+test("on pons goes to Pons, with a full logo address, and says so", async () => {
+  gh.addRepo(ada, "db", 1); gh.assets.set(ASSET, png(64, 64)); gh.addRepo(ada, "two", 2);
+  gh.say("ada/db", 1, ada, `@clankrepo launch FASTDB on pons\n![x](${AT})`);
+  gh.say("ada/two", 1, ada, "@clankrepo launch TWO on pons");
+  await newBot().tick();
+  assert.deepEqual(calls.map((c) => [c.pad, c.name, c.logo]), [["pons", "db", "http://site/logo/1"], ["pons", "two", "http://avatars/u/501"]]);
+  assert.match(gh.replies("ada/db")[0]!, /live on Pons, on Robinhood Chain.*ponsfamily\.com\/launchpad\/0xTOKEN1/);
+  gh.say("ada/db", 1, ada, "@clankrepo launch AGAIN");
+  await newBot().tick();
+  assert.equal(calls.length, 2, "one coin per repo, whichever launchpad");
+  assert.match(gh.replies("ada/db")[1]!, /already has its coin: https:\/\/ponsfamily/);
+});
+test("before Pons is switched on, asking for it launches nothing", async (t) => {
+  gh.addRepo(ada, "db", 1);
+  ponsOff = true;
+  t.after(() => { ponsOff = false; });
+  gh.say("ada/db", 1, ada, "@clankrepo launch FASTDB on pons");
+  await newBot().tick();
+  assert.equal(calls.length, 0);
+  assert.match(gh.replies("ada/db")[0]!, /Pons isn't open yet/);
+});
+test("rules span both launchpads, and one network being down is never read as empty", async () => {
+  const pad = (id: PadId, used: number, limit: number, ids: number[]) => ({
+    id, down: false,
+    async ok<T>(v: T) { if (this.down) throw new Error("down"); return v; },
+    coins() { return this.ok(ids.map((n) => ({ pad: id, repoId: String(n), launchedAt: n }) as any)); },
+    isLaunched(n: number) { return this.ok(ids.includes(n)); },
+    tokenOf(n: number) { return this.ok(`0x${n}` as const); },
+    launchesInLastDay() { return this.ok(ids.length); },
+    today() { return this.ok({ used, limit }); },
+  });
+  const a = pad("clanker", 1, 2, [1, 3]), b = pad("pons", 1, 2, [2]);
+  const both = new Launchpads([a, b]);
+  assert.deepEqual((await both.coins()).map((c) => c.repoId), ["3", "2", "1"]);
+  assert.deepEqual(await both.find(2), { pad: "pons", token: "0x2" });
+  assert.equal(await both.find(9), null);
+  assert.equal(await both.launchesInLastDay(5), 3);
+  assert.equal(await both.roomToday("pons"), false, "1 + 1 of 2 shared launches are used");
+  assert.equal(await new Launchpads([pad("clanker", 1, 2, []), pad("pons", 0, 2, [])]).roomToday("pons"), true);
+  assert.equal(await new Launchpads([pad("clanker", 0, 5, []), pad("pons", 2, 2, [])]).roomToday("pons"), false);
+  assert.equal(await new Launchpads([pad("clanker", 0, 2, []), pad("pons", 0, 0, [])]).roomToday("pons"), false, "paused");
+  b.down = true;
+  assert.deepEqual((await both.coins()).map((c) => c.repoId), ["3", "2", "1"], "pages keep the last known coins");
+  await assert.rejects(both.find(9));
+  await assert.rejects(both.launchesInLastDay(5));
+  await assert.rejects(both.roomToday("clanker"));
+  a.down = true;
+  await assert.rejects(new Launchpads([a, b]).coins());
 });
 test("a full day gets a clear answer, and a new command works the next day", async () => {
   gh.addRepo(ada, "db", 1);

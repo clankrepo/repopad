@@ -12,7 +12,7 @@ import { samples } from "../server/sample.ts";
 import { FileStore } from "../server/store.ts";
 
 const T = (n: number) => `0x${String(n).padStart(40, "0")}`;
-const coin = (n: number) => ({ repoId: String(n), accountId: "9", repo: `ann/r${n}`, name: `r${n}`, symbol: `R${n}`, token: T(n), launchedAt: n, feesWei: "0", capEth: 2.5 });
+const coin = (n: number) => ({ pad: "clanker", repoId: String(n), accountId: "9", repo: `ann/r${n}`, name: `r${n}`, symbol: `R${n}`, token: T(n), launchedAt: n, feesWei: "0", capEth: 2.5 });
 const MIN = 60_000;
 
 async function setup(t: TestContext, n: number, dex: RequestListener) {
@@ -32,7 +32,7 @@ async function setup(t: TestContext, n: number, dex: RequestListener) {
   const coins = Array.from({ length: n }, (_, i) => coin(i + 1));
   const store = new FileStore(join(mkdtempSync(join(tmpdir(), "rc-feed-")), "s.json"));
   const feed = new Feed({ coins: async () => coins } as any, gh as any, store, new Logos(store), `http://127.0.0.1:${(server.address() as AddressInfo).port}`);
-  return { feed, gh, asked };
+  return { feed, gh, asked, coins };
 }
 
 test("a coin shows its repo's current name and activity, and the deepest market", async (t) => {
@@ -47,6 +47,14 @@ test("a coin shows its repo's current name and activity, and the deepest market"
   assert.equal(c!.facts!.description!.length, 200);
   assert.deepEqual(c!.facts!.weeks, [1, 2, 3]);
   assert.deepEqual(c!.market, { usd: 1234, change24h: -3, volume24h: null });
+});
+
+test("each coin's price is asked for on its own network", async (t) => {
+  const asked: string[] = [];
+  const { feed, coins } = await setup(t, 3, (q, r) => { asked.push(q.url!); r.end("[]"); });
+  coins[1]!.pad = "pons";
+  await feed.list();
+  assert.deepEqual(asked.sort(), [`/tokens/v1/base/${T(1)},${T(3)}`, `/tokens/v1/robinhood/${T(2)}`]);
 });
 
 test("prices being down leaves the on-chain value", async (t) => {

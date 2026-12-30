@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>ClankRepo: coins launched from GitHub</title>
-<meta name="description" content="A live feed of Clanker coins launched by the owners of GitHub repos, with each repo's real commit activity.">
+<meta name="description" content="A live feed of coins launched by the owners of GitHub repos, with each repo's real commit activity.">
 <meta name="theme-color" content="#131318">
 <link rel="icon" href="/icon.svg">
 <link rel="preload" href="/display.woff2" as="font" type="font/woff2" crossorigin>
@@ -44,16 +44,22 @@
     <h1>Launch your repo's coin</h1>
     <form class="composer" id="composer">
       <label for="ticker">Pick a ticker</label>
-      <div class="line"><span id="lead">@ClankRepo launch</span><input id="ticker" value="FASTDB" maxlength="10" autocomplete="off" autocapitalize="characters" spellcheck="false"></div>
+      <div class="line"><span id="lead">@ClankRepo launch</span><input id="ticker" value="FASTDB" maxlength="10" autocomplete="off" autocapitalize="characters" spellcheck="false"><span id="tail" hidden>on pons</span></div>
       <button type="submit" id="copy">Copy</button>
+      <fieldset class="where" id="where" hidden>
+        <legend>Launch on</legend>
+        <label><input type="radio" name="pad" value="clanker" checked><span><b>Clanker</b>Base</span></label>
+        <label><input type="radio" name="pad" value="pons"><span><b>Pons</b>Robinhood Chain</span></label>
+      </fieldset>
       <p id="hint" role="status">Then post it as an issue or a comment on a public repo you own.</p>
     </form>
     <ol class="steps">
       <li><b>Post it on your repo</b>We check on GitHub that you own the repo.</li>
-      <li><b>Your coin goes live</b>The bot replies with a link, usually within two minutes. We pay the gas.</li>
+      <li><b>Your coin goes live</b>The bot replies with a link, usually within two minutes. We pay for the launch.</li>
       <li><b>Collect when you like</b>Fees wait under your GitHub account. You only need a wallet to collect them.</li>
     </ol>
     <h2>Where the 2% trading fee goes</h2>
+    <div data-pad="clanker">
     <div class="split" aria-hidden="true"><i></i><i></i><i></i></div>
     <dl class="shares">
       <div><dt>70%</dt><dd>You, the repo's owner</dd></div>
@@ -61,13 +67,22 @@
       <div><dt>10%</dt><dd>ClankRepo</dd></div>
     </dl>
     <p class="soft">These are shares of what's left after Clanker takes its cut.</p>
+    </div>
+    <div data-pad="pons" hidden>
+    <div class="split two" aria-hidden="true"><i></i><i></i></div>
+    <dl class="shares two">
+      <div><dt>90%</dt><dd>You, the repo's owner</dd></div>
+      <div><dt>10%</dt><dd>ClankRepo</dd></div>
+    </dl>
+    <p class="soft">These are shares of what's left after Pons takes 0.3% of each trade. Pons pays fees out in batches, and its team can redirect any coin's fees to another wallet.</p>
+    </div>
     <h2>Which repos can launch</h2>
     <ul class="rules">
       <li>Public repos that belong to a person, not an organization</li>
       <li>At least 30 days old, with code in them, and not a fork</li>
       <li>Only a few coins can launch each day, first come, first served. The count resets at 00:00 UTC</li>
       <li>To set the coin's logo, attach a picture under the command, up to 2 MB. Without one, it uses your GitHub profile picture</li>
-      <li>One coin per repo. The name, ticker and logo can't be changed later</li>
+      <li>One coin per repo, whichever launchpad you pick. The name, ticker and logo can't be changed later</li>
     </ul>
   </section>
 
@@ -78,7 +93,7 @@
 </main>
 <footer>
   <p>Coins can lose all their value. Owning one doesn't give you a share of the project.</p>
-  <p>Not affiliated with GitHub or Clanker.</p>
+  <p>Not affiliated with GitHub, Clanker or Pons.</p>
 </footer>
 </body>
 </html>

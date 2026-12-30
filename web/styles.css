@@ -78,11 +78,20 @@ input::placeholder{color:var(--soft)}
 .line{display:flex;flex-wrap:wrap;gap:0 .6ch;font:500 clamp(18px,3.1vw,27px)/1.6 Mono,monospace;letter-spacing:-.03em}
 .line input{font:inherit;letter-spacing:inherit;width:11ch;min-height:0;padding:0;background:none;border:0;border-bottom:2px solid var(--soft);border-radius:0;text-transform:uppercase}
 .line input:focus{outline:0;border-color:var(--ink)}
+.where{grid-column:1/-1;border:0;padding:0;margin:0;display:flex;flex-wrap:wrap;gap:10px}
+.where legend{font-weight:600;padding:0;margin-bottom:10px}
+.where label{position:relative;flex:1 1 180px;cursor:pointer;font-weight:400}
+.where input{position:absolute;inset:0;width:100%;height:100%;min-height:0;opacity:0;cursor:pointer}
+.where span{display:block;border:2px solid var(--line);border-radius:12px;padding:10px 14px;color:var(--soft);font-size:14px;line-height:1.35}
+.where b{display:block;color:var(--ink);font-size:17px}
+.where label:hover span{border-color:var(--soft)}.where input:checked+span{border-color:var(--ink);background:var(--bg)}
+.where input:focus-visible+span{outline:2px solid var(--ink);outline-offset:3px}
 .steps{display:grid;grid-template-columns:repeat(3,1fr);gap:28px;margin-top:40px;counter-reset:s}
 .steps li{color:var(--soft);counter-increment:s}.steps b{display:block;color:var(--ink);font-size:17px;margin-bottom:4px}
 .steps b::before{content:counter(s) ". "}
 .split{display:flex;gap:4px;height:44px}.split i{border-radius:8px;background:var(--ink);flex:70}.split i:nth-child(2){flex:20;background:#8d89a0}.split i:nth-child(3){flex:10;background:#4b4958}
 .shares{display:grid;grid-template-columns:repeat(3,1fr);gap:20px;margin:18px 0 12px}.shares dt{font-size:28px;font-weight:750;font-stretch:115%;line-height:1.1}.shares dd{color:var(--soft)}
+.split.two i:first-child{flex:90}.split.two i:nth-child(2){flex:10;background:#4b4958}
 .rules li{padding:12px 0;border-top:1px solid var(--line)}
 .panel{background:var(--raise);border-radius:18px;padding:clamp(18px,3vw,28px);margin-top:20px}
 .panel p+p,.panel .field+p{margin-top:12px}.panel p+form{margin-top:24px}label{font-weight:600}

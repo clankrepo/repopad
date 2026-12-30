@@ -1,13 +1,16 @@
 # ClankRepo
 
-A repo owner posts one GitHub comment, and the bot launches the repo's coin on Clanker v5 (Base):
+A repo owner posts one GitHub comment, and the bot launches the repo's coin on Clanker v5 (Base) or Pons
+(Robinhood Chain):
 
     @ClankRepo launch FASTDB
     @ClankRepo launch PXLINT Pixel Lint
+    @ClankRepo launch PXLINT Pixel Lint on pons
 
 No wallet is needed to launch. Fees wait on-chain under the owner's GitHub account until they sign in and add an address.
 
-**Status:** live on Base at https://www.clankrepo.xyz since 2026-12-28. Not independently audited.
+**Status:** live on Base at https://www.clankrepo.xyz since 2026-12-28. The Pons contract is
+built and tested but **not deployed**: until `PONS_PAD_ADDRESS` is set, the bot says Pons isn't open yet. Not independently audited.
 
 ## Run it
 
@@ -15,29 +18,32 @@ Needs Node 24+ and Foundry.
 
     npm install
     (cd contracts && forge build)
-    npm run demo          # Base fork + pretend GitHub, at http://localhost:8787
+    npm run demo          # forks of both chains + pretend GitHub, at http://localhost:8787
 
 ### With real GitHub comments
 
-Coins still launch only on the local fork, the bot acts in one repo, and its replies say they are a test:
+Coins still launch only on local forks, the bot acts in one repo, and its replies say they are a test:
 
     TEST_REPO=owner/name npm run live-test      # needs GITHUB_BOT_TOKEN in .env
 
 ## Tests
 
     npm run typecheck && npm test
-    npm run test:e2e      # comment → launch → trade → sign in → wait → collect, on a Base fork
+    npm run test:e2e      # comment → launch → trade → sign in → wait → collect, on forks of both chains
     cd contracts && forge test                                   # fork test is skipped without an RPC
-    BASE_RPC_URL=https://mainnet.base.org forge test --match-contract Fork -vv
+    BASE_RPC_URL=https://mainnet.base.org forge test --match-contract ClankRepoFork -vv
+    PONS_RPC_URL=https://rpc.mainnet.chain.robinhood.com forge test --match-contract PonsRepoFork -vv
 
 ## Rules
 
 - Public, original, non-empty repos at least 30 days old, owned by a person. Organization repos aren't supported yet.
 - The command can be a comment or an issue's own text, written by the repo's owner. Edited text is refused, because anyone with write access can edit it.
 - The ClankRepo account can launch from its own repos too. The bot checks those directly, because GitHub never notifies an account about its own words.
-- One coin per repo, keyed by GitHub's permanent repo id. The name and ticker can't be changed.
+- One coin per repo across both launchpads, keyed by GitHub's permanent repo id. The bot enforces this, because the two contracts can't see each other. The name and ticker can't be changed.
 - A picture attached after the command (PNG, JPG, GIF or WebP, up to 2 MB and 4096 pixels a side) becomes the logo. The bot stores a copy. Without one, the owner's GitHub picture is used.
-- 2% trade fee. After Clanker's cut: 70% repo owner, 20% holders with at least 0.1% of supply, 10% treasury.
+- The day's launches are shared: both launchpads together get no more than the higher of the two contracts' daily limits.
+- 2% trade fee on both. On Clanker, after its cut: 70% repo owner, 20% holders with at least 0.1% of supply, 10% treasury. On Pons, after its cut (0.3% of each trade): 90% repo owner, 10% treasury. Pons has no way to split a share off to holders.
+- Each network has its own payout address, because a smart wallet on one may not exist on the other.
 - Fees belong to the account that owned the repo at launch, even if the repo is transferred later.
 
 ## Who is trusted
@@ -47,6 +53,7 @@ Coins still launch only on the local fork, the bot acts in one repo, and its rep
 | Bot key (server) | Launch coins up to the daily limit; ask for a payout address | Make an address active in under 1 day (first) or 3 days (change); move fees anywhere else |
 | Pad owner (admin) | Replace the bot, set the daily limit, cancel an address that is still waiting. **By making itself the bot, it could also claim fees for an account that has no wallet yet, after 1 day, or start a 3-day change on one that does** | Skip those delays, change the treasury, or change a coin |
 | Current payout wallet | Cancel a waiting address, or hand over to another wallet at once | |
+| Pons's owner (2 of 3 signers) | **Redirect any Pons coin's future and unswept creator fees to another wallet**, from 1 hour after launch. Its operator decides when fees are paid out | Take fees already credited to a coin's vault |
 | Clanker's owner | Withdraw from its own holder-reward contracts | Reach the 70% held for the repo owner through those contracts |
 
 The contract doesn't check GitHub itself. A stolen bot key could launch fake coins until it is replaced, and could take
@@ -65,7 +72,8 @@ different machine from the bot, so that breaking into one doesn't silence the ot
 1. In Telegram, message @BotFather, send `/newbot`, and put the token in `.env` as `TELEGRAM_BOT_TOKEN`.
 2. Open your new bot, press Start, then run `npm run telegram-setup` and add the `TELEGRAM_CHAT_ID` it prints.
 3. Run `npm run telegram-setup` again to get a test message.
-4. Set `PAD_ADDRESS`, `START_BLOCK` (the deployment block) and `BASE_RPC_URL`, then run `npm run watch`.
+4. Set `PAD_ADDRESS`, `START_BLOCK` (the deployment block) and `BASE_RPC_URL`, then run `npm run watch`. For Pons too, also set `PONS_PAD_ADDRESS`,
+   `PONS_START_BLOCK` and `PONS_RPC_URL`.
 
 ## Hosting
 
@@ -75,7 +83,8 @@ The bot and the site run either as one long-running server (`npm start`) or on V
 |---|---|
 | `SITE_URL` | Public address: `https://www.clankrepo.xyz`. It must match exactly, or sign-in and collecting are refused |
 | `PAD_ADDRESS`, `BASE_RPC_URL` | The deployed contract, and one or more Base RPCs separated by commas: if one fails, the next is used |
-| `BOT_PRIVATE_KEY` | The bot wallet. Never the admin wallet |
+| `PONS_PAD_ADDRESS`, `PONS_RPC_URL` | Optional: the Pons contract, and one or more Robinhood Chain RPCs. Setting the address switches Pons on |
+| `BOT_PRIVATE_KEY` | The bot wallet. Never the admin wallet. It needs ETH on Base for gas and, for Pons, on Robinhood Chain: each launch costs 0.0005 ETH plus gas, and the bot refuses if Pons raises that above 0.001 |
 | `BOT_HANDLE`, `GITHUB_BOT_TOKEN` | The bot's GitHub name, and a classic token with `notifications` and `public_repo` |
 | `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | GitHub OAuth app, with callback `SITE_URL/auth/callback` |
 | `SESSION_SECRET` | 32 or more random characters |
@@ -98,3 +107,10 @@ bot and the site from using the wallet at the same moment. Run the Telegram aler
 
 ClankRepoPad on Base: `0xEB866069b9bF764a62e6a6d0E5c37020Cfc579Ce`, from block 76519713. Limit at deployment: 2 launches
 per UTC day for everyone together. The admin changes it with `setDailyLimit`.
+
+### Pons (not yet deployed)
+
+    cd contracts
+    PAD_OWNER=… PAD_BOT=… PAD_TREASURY=… DAILY_LIMIT=2 forge script script/DeployPons.s.sol --rpc-url https://rpc.mainnet.chain.robinhood.com
+
+ClankRepo's 10% on Pons is collected in two steps that anyone can run: `collect(repoId)`, then `payTreasury()`.

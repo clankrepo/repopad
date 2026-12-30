@@ -1,8 +1,9 @@
 // What the home page shows: every coin with its repo's activity (from GitHub) and its market (from DexScreener, or
 // straight from the pool). GitHub is only asked by `refresh`, on the bot's schedule, so visitors can't use up its limit.
-import type { Chain, Coin } from "./chain.ts";
+import type { Coin } from "./chain.ts";
 import { GitHubError, type GitHub } from "./github.ts";
 import type { Logos } from "./logo.ts";
+import { PADS, type PadId } from "./pads.ts";
 import { brief } from "./log.ts";
 import type { Store } from "./store.ts";
 
@@ -22,14 +23,14 @@ const PER_RUN = 40; // two GitHub calls each
 const num = (x: unknown) => (typeof x === "number" && Number.isFinite(x) ? x : null);
 
 export class Feed {
-  private chain: Chain;
+  private chain: { coins(): Promise<Coin[]> };
   private gh: GitHub;
   private store: Store;
   private logos: Logos;
   private dex: string;
   private cache: { at: number; items: Promise<FeedItem[]> } | null = null;
 
-  constructor(chain: Chain, gh: GitHub, store: Store, logos: Logos, dex = "https://api.dexscreener.com") {
+  constructor(chain: Feed["chain"], gh: GitHub, store: Store, logos: Logos, dex = "https://api.dexscreener.com") {
     this.chain = chain; this.gh = gh; this.store = store; this.logos = logos; this.dex = dex;
   }
 
@@ -80,17 +81,20 @@ export class Feed {
 
   private async build(): Promise<FeedItem[]> {
     const [coins, facts, logos] = await Promise.all([this.chain.coins(), this.saved(), this.logos.ids()]);
-    const markets = await this.markets(coins.slice(0, 300).map((c) => c.token));
+    const markets = await this.markets(coins.slice(0, 300));
     return coins.map((c) => ({ ...c, facts: facts[c.repoId] ?? null, market: markets.get(c.token.toLowerCase()) ?? null, logo: logos.has(c.repoId) }));
   }
 
   /** The feed still works without prices, so a DexScreener problem is never an error for visitors. */
-  private async markets(tokens: string[]): Promise<Map<string, Market>> {
+  private async markets(coins: Coin[]): Promise<Map<string, Market>> {
     const out = new Map<string, Market & { depth: number }>();
-    const groups = Array.from({ length: Math.ceil(tokens.length / 30) }, (_, i) => tokens.slice(i * 30, i * 30 + 30));
+    const groups = (Object.keys(PADS) as PadId[]).flatMap((pad) => {
+      const tokens = coins.filter((c) => c.pad === pad).map((c) => c.token);
+      return Array.from({ length: Math.ceil(tokens.length / 30) }, (_, i) => ({ dex: PADS[pad].dex, tokens: tokens.slice(i * 30, i * 30 + 30) }));
+    });
     await Promise.all(groups.map(async (g) => {
       try {
-        const r = await fetch(`${this.dex}/tokens/v1/base/${g.join(",")}`, { signal: AbortSignal.timeout(5_000) });
+        const r = await fetch(`${this.dex}/tokens/v1/${g.dex}/${g.tokens.join(",")}`, { signal: AbortSignal.timeout(5_000) });
         const pairs = (await r.json()) as any[];
         if (!r.ok || !Array.isArray(pairs)) return;
         for (const p of pairs) {

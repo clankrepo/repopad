@@ -2,6 +2,7 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { brief } from "./log.ts";
+import { PADS } from "./pads.ts";
 import { samples } from "./sample.ts";
 import { setup } from "./setup.ts";
 
@@ -18,7 +19,7 @@ export default async function (req: IncomingMessage, res: ServerResponse) {
   if (process.env.PREVIEW === "1") {
     const path = req.url?.split("?")[0];
     if (path === "/api/config") {
-      return json(200, { handle: "ClankRepo", avatars: "https://avatars.githubusercontent.com", explorer: "https://basescan.org", preview: true });
+      return json(200, { handle: "ClankRepo", avatars: "https://avatars.githubusercontent.com", pads: PADS, preview: true });
     }
     if (path === "/api/coins") return json(200, samples());
     return json(404, { error: "Launches aren't open yet." });

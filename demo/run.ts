@@ -1,4 +1,4 @@
-// npm run demo: the whole product on your machine, with a pretend GitHub and a Base fork.
+// npm run demo: the whole product on your machine, with a pretend GitHub and forks of Base and Robinhood Chain.
 import { startStack } from "./stack.ts";
 
 const s = await startStack({ port: Number(process.env.PORT ?? 8787), log: (t) => console.log("bot:", t) });
@@ -8,7 +8,7 @@ const lin = { id: 502, login: "demo-lin", type: "User" };
 s.gh.signedIn = ada;
 const launches = [
   { repo: s.gh.addRepo(lin, "tinyqueue", 71), say: "launch QUEUE" },
-  { repo: s.gh.addRepo(ada, "pixel-lint", 72), say: "launch PXLINT Pixel Lint" },
+  { repo: s.gh.addRepo(ada, "pixel-lint", 72), say: "launch PXLINT Pixel Lint on pons" },
   { repo: s.gh.addRepo(ada, "fastdb", 73), say: "launch FASTDB" },
 ];
 const facts: [string, string, number][] = [["Go", "A job queue with no server to run", 3], ["TypeScript", "Finds misaligned pixels in your screenshots", 8], ["Rust", "An embedded key-value store that fits in one file", 5]];
@@ -21,6 +21,7 @@ for (const l of launches) s.gh.say(l.repo.full_name, 1, l.repo.owner, `@${s.gh.b
 await s.bot.tick();
 await s.skip(3600);
 let n = 1;
-for (const c of await s.chain.coins()) await s.trade(c.token, "0.4", n++);
+for (const c of await s.chain.coins()) await s.trade(c, "0.4", n++);
+for (const c of await s.chain.coins()) if (c.pad === "pons") await s.sweep(c.token);
 await s.feed.refresh();
 console.log(`\nDemo ready: ${s.site}\nSigning in uses the pretend account "${ada.login}". Press Ctrl+C to stop.`);

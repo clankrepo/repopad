@@ -74,7 +74,7 @@ test("warns once when blind, says when it recovers, and says hello daily", async
   assert.equal(sent.length, 2);
   assert.match(sent[1]!, /10 minutes/);
   down = false; await w.tick();
-  assert.match(sent[2]!, /Watching again/);
+  assert.match(sent[2]!, /Watching Base again/);
   now += 86_400_000; await w.tick();
   assert.match(sent[3]!, /once a day/);
 });

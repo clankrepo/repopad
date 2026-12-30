@@ -1,10 +1,12 @@
-// Reads "@bot launch TICKER [Optional name]", and a picture attached after it, out of a GitHub comment.
+// Reads "@bot launch TICKER [Optional name] [on pons]", and a picture attached after it, out of a GitHub comment.
 
-export type Command = { kind: "launch"; symbol: string; name?: string; image?: string } | { kind: "invalid"; reason: string };
+import type { PadId } from "./pads.ts";
+
+export type Command = { kind: "launch"; pad: PadId; symbol: string; name?: string; image?: string } | { kind: "invalid"; reason: string };
 
 // Tickers people would mistake for the real asset.
 const RESERVED = new Set(
-  "ETH WETH BTC WBTC CBBTC USDC USDT DAI USD EUR SOL BNB BASE CLANKER GITHUB COPILOT MICROSOFT COINBASE".split(" "),
+  "ETH WETH BTC WBTC CBBTC USDC USDT DAI USD EUR SOL BNB BASE CLANKER GITHUB COPILOT MICROSOFT COINBASE PONS HOOD ROBINHOOD".split(" "),
 );
 
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -31,6 +33,12 @@ function spokenLines(body: string): string[] {
 const IMAGES = /!\[[^\[\]]*\]\(([^()\s]*)[^()]*\)|<img\b[^<>]*>/gi;
 const ASSET = /^https:\/\/github\.com\/user-attachments\/assets\/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/i;
 
+// "on pons" may come first or last. Launches can't be undone, so near misses are questioned instead of becoming a name.
+const PLACE = "(clanker|pons)(?:family)?(?:\\.com|\\.world)?";
+const PLACE_FIRST = new RegExp(`^on\\s+${PLACE}\\s+`, "i");
+const PLACE_LAST = new RegExp(`\\s+on\\s+${PLACE}[.!]?$`, "i");
+const NEAR_MISS = [new RegExp(`^${PLACE}[.!]?$`, "i"), /\bon\s+(clanker|pons)/i, /^(on|at|with|via) \S+$/];
+
 /** null means the comment isn't talking to the bot. */
 export function parseCommand(body: string, bot: string): Command | null {
   const re = new RegExp(`^@${escapeRe(bot)}\\s+launch\\b\\s*(.*)$`, "i");
@@ -41,7 +49,11 @@ export function parseCommand(body: string, bot: string): Command | null {
     const pictures = [...[m[1]!, ...lines.slice(n + 1)].join("\n").matchAll(IMAGES)]
       .map((x) => x[1] ?? /\ssrc\s*=\s*["']?([^"'\s>]+)/i.exec(x[0])?.[1] ?? "");
     const image = pictures.map((u) => ASSET.exec(u)?.[1]?.toLowerCase()).find(Boolean);
-    const [first = "", ...rest] = m[1]!.replace(IMAGES, " ").trim().split(/\s+/);
+    let said = m[1]!.replace(IMAGES, " ").replace(/\s+/g, " ").trim();
+    const place = PLACE_FIRST.exec(said) ?? PLACE_LAST.exec(said);
+    if (place) said = said.replace(place[0], "").trim();
+    const pad = (place?.[1]!.toLowerCase() ?? "clanker") as PadId;
+    const [first = "", ...rest] = said.split(/\s+/);
     const symbol = first.replace(/^\$/, "").toUpperCase();
     if (!/^[A-Z0-9]{2,10}$/.test(symbol)) {
       return { kind: "invalid", reason: "The ticker needs 2 to 10 letters or numbers." };
@@ -52,14 +64,17 @@ export function parseCommand(body: string, bot: string): Command | null {
     }
     const logo = image ? { image } : {};
     const name = rest.join(" ").replace(/^["“]|["”]$/g, "").trim();
-    if (!name) return { kind: "launch", symbol, ...logo };
+    if (!name) return { kind: "launch", pad, symbol, ...logo };
+    if (NEAR_MISS.some((x) => x.test(name))) {
+      return { kind: "invalid", reason: "I can launch on Clanker or on Pons. For Pons, end the command with `on pons`. For Clanker, leave that out." };
+    }
     if (!/^[A-Za-z0-9][A-Za-z0-9 ._-]{0,31}$/.test(name)) {
       return {
         kind: "invalid",
         reason: "The name can use up to 32 letters, numbers, spaces, dots, dashes and underscores.",
       };
     }
-    return { kind: "launch", symbol, name, ...logo };
+    return { kind: "launch", pad, symbol, name, ...logo };
   }
   return null;
 }

@@ -1,4 +1,4 @@
-// Real GitHub comments, pretend money: coins launch on a local Base fork only.
+// Real GitHub comments, pretend money: coins launch on local forks only.
 import { GitHub, type Mention } from "../server/github.ts";
 import { startStack } from "./stack.ts";
 

@@ -1,0 +1,48 @@
+// Every launchpad that is switched on, as one. The contracts can't see each other, so rules that span them live here.
+import type { Chain, Coin } from "./chain.ts";
+import { brief } from "./log.ts";
+import type { PadId } from "./pads.ts";
+
+type One = Pick<Chain, "id" | "coins" | "isLaunched" | "tokenOf" | "launchesInLastDay" | "today">;
+
+export class Launchpads<C extends One = Chain> {
+  readonly all: C[];
+  private last = new Map<PadId, Coin[]>();
+  constructor(all: C[]) { this.all = all; }
+
+  get = (id: unknown): C | undefined => this.all.find((c) => c.id === id);
+
+  /**
+   * Every coin, newest first, for pages. If one network can't be read, its last known coins are used, so the others
+   * still show. Don't use this to decide anything.
+   */
+  async coins(): Promise<Coin[]> {
+    const got = await Promise.allSettled(this.all.map((c) => c.coins()));
+    got.forEach((g, i) => {
+      const { id } = this.all[i]!;
+      if (g.status === "fulfilled") this.last.set(id, g.value);
+      else console.error(`${id} coins:`, brief(g.reason));
+    });
+    const failed = got.find((g) => g.status === "rejected");
+    if (failed && !this.last.size) throw failed.reason;
+    return [...this.last.values()].flat().sort((a, b) => b.launchedAt - a.launchedAt);
+  }
+
+  /** Where this repo's coin is. Fails if any network can't be read: a repo gets one coin in total. */
+  async find(repoId: number): Promise<{ pad: PadId; token: string } | null> {
+    const has = await Promise.all(this.all.map((c) => c.isLaunched(repoId)));
+    const at = this.all[has.indexOf(true)];
+    return at ? { pad: at.id, token: await at.tokenOf(repoId) } : null;
+  }
+
+  async launchesInLastDay(accountId: number): Promise<number> {
+    return (await Promise.all(this.all.map((c) => c.launchesInLastDay(accountId)))).reduce((a, b) => a + b, 0);
+  }
+
+  /** The day's launches are shared: together the networks get no more than the highest single limit. */
+  async roomToday(id: PadId): Promise<boolean> {
+    const days = await Promise.all(this.all.map((c) => c.today()));
+    const mine = days[this.all.findIndex((c) => c.id === id)]!;
+    return mine.used < mine.limit && days.reduce((n, d) => n + d.used, 0) < Math.max(...days.map((d) => d.limit));
+  }
+}

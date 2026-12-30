@@ -25,8 +25,8 @@ async function signIn(user: typeof ada) {
   const c = await fetch(back, { redirect: "manual", headers: { cookie: login } });
   return c.headers.getSetCookie().find((x) => x.startsWith("session="))!.split(";")[0]!;
 }
-const post = async (path: string, cookie: string, body: object, origin = s.site) => {
-  const r = await fetch(s.site + path, { method: "POST", headers: { cookie, origin, "content-type": "application/json" }, body: JSON.stringify(body) });
+const post = async (path: string, cookie: string, body: Record<string, unknown>, origin = s.site) => {
+  const r = await fetch(s.site + path, { method: "POST", headers: { cookie, origin, "content-type": "application/json" }, body: JSON.stringify({ pad: "clanker", ...body }) });
   return { status: r.status, body: (await r.json()) as any };
 };
 const me = async (cookie: string) => (await (await fetch(`${s.site}/api/me`, { headers: { cookie } })).json()) as any;
@@ -61,7 +61,7 @@ test("comment, launch, trade, sign in, wait, collect", { timeout: 150_000 }, asy
   assert.deepEqual(listed.map((c) => [c.symbol, c.logo]), [["TOAD", true], ["FASTDB", false]]);
 
   await s.skip(3600);
-  await s.trade(coin.token, "1", 1);
+  await s.trade(coin, "1", 1);
   const startBlock = await s.pub.getBlockNumber();
   const wallet = privateKeyToAccount(generatePrivateKey()).address;
   const cookie = await signIn(ada);
@@ -87,7 +87,7 @@ test("comment, launch, trade, sign in, wait, collect", { timeout: 150_000 }, asy
 
   await s.skip(86_400);
   await new Promise((r) => setTimeout(r, 10_500)); // the site's coin cache
-  const mine = await me(cookie);
+  const mine = (await me(cookie)).pads.find((x: any) => x.pad === "clanker");
   assert.equal(mine.payout.current, wallet);
   const owed = BigInt(mine.coins.find((c: any) => c.repoId === "73").feesWei);
   assert.ok(owed > 0n);
@@ -95,4 +95,45 @@ test("comment, launch, trade, sign in, wait, collect", { timeout: 150_000 }, asy
   const paid = await post("/api/collect", cookie, { repoId: "73" });
   assert.equal(paid.status, 200, JSON.stringify(paid.body));
   assert.equal(await s.pub.getBalance({ address: wallet }), owed);
+});
+
+test("the same on Pons, with its own wallet address", { timeout: 150_000 }, async () => {
+  const lin = { id: 502, login: "demo-lin", type: "User" };
+  const asset = "11111111-e76c-4fd7-a082-3a2c3ab163cf";
+  s.gh.assets.set(asset, Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64"));
+  s.gh.addRepo(lin, "queue", 81);
+  s.gh.say("demo-lin/queue", 1, lin, `@${s.gh.bot.login} launch QUEUE Tiny Queue on pons\n![x](https://github.com/user-attachments/assets/${asset})`);
+  await s.bot.tick();
+  const coin = (await s.chain.get("pons")!.coins()).find((c) => c.repoId === "81")!;
+  assert.ok(coin, s.gh.replies("demo-lin/queue").join());
+  assert.deepEqual([coin.pad, coin.name, coin.symbol, coin.repo], ["pons", "Tiny Queue", "QUEUE", "demo-lin/queue"]);
+  assert.ok(coin.capEth > 0.5 && coin.capEth < 50, `start value ${coin.capEth}`);
+  assert.ok(s.gh.replies("demo-lin/queue")[0]!.includes(`https://ponsfamily.com/launchpad/${coin.token}`));
+  assert.equal((await fetch(`${s.site}/logo/81`)).status, 200, "ready the moment Pons may ask for it");
+
+  // one coin per repo across both, in either order
+  s.gh.say("demo-lin/queue", 1, lin, `@${s.gh.bot.login} launch QUEUE`);
+  await s.bot.tick();
+  assert.match(s.gh.replies("demo-lin/queue")[1]!, /already has its coin/);
+  assert.equal(await s.chain.get("clanker")!.isLaunched(81), false);
+
+  await s.skip(60);
+  await s.trade(coin, "1", 1);
+  await s.sweep(coin.token);
+  const wallet = privateKeyToAccount(generatePrivateKey()).address;
+  const cookie = await signIn(lin);
+  assert.equal((await post("/api/payout", cookie, { address: wallet })).status, 400, "no coins on Clanker");
+  assert.equal((await post("/api/payout", cookie, { address: wallet, pad: "toString" })).status, 400);
+  assert.equal((await post("/api/payout", cookie, { address: s.ponsPad, pad: "pons" })).status, 400);
+  const set = await post("/api/payout", cookie, { address: wallet, pad: "pons" });
+  assert.equal(set.body.payout?.pending, wallet, JSON.stringify(set.body));
+  assert.equal((await s.chain.get("clanker")!.payoutOf(lin.id)).pending, null, "Base is untouched");
+  await s.skip(86_400);
+  await new Promise((r) => setTimeout(r, 10_500));
+  const mine = (await me(cookie)).pads.find((x: any) => x.pad === "pons");
+  assert.equal(mine.payout.current, wallet);
+  const owed = BigInt(mine.coins[0].feesWei);
+  assert.ok(owed > 15n * 10n ** 15n, `${owed}`); // 90% of 1.7% of 1 ETH
+  assert.equal((await post("/api/collect", cookie, { repoId: "81", pad: "pons" })).status, 200);
+  assert.equal(await s.ponsPub.getBalance({ address: wallet }), owed);
 });

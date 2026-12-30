@@ -2,15 +2,16 @@ import { createHash, randomBytes } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { getAddress, isAddress } from "viem";
-import type { Chain } from "./chain.ts";
 import type { Feed } from "./feed.ts";
 import { brief } from "./log.ts";
+import type { Launchpads } from "./launchpads.ts";
+import { describe, PADS } from "./pads.ts";
 import { open, seal } from "./session.ts";
 import type { Logos } from "./logo.ts";
 import type { Store } from "./store.ts";
 
 export type WebConfig = {
-  site: string; handle: string; secret: string; avatars: string; explorer: string;
+  site: string; handle: string; secret: string; avatars: string;
   oauth: { clientId: string; clientSecret: string; web: string; api: string };
 };
 type User = { id: number; login: string };
@@ -39,7 +40,7 @@ class Refuse extends Error {
   constructor(status: number, message: string) { super(message); this.status = status; }
 }
 
-export function handler(chain: Chain, feed: Feed, store: Store, logos: Logos, cfg: WebConfig) {
+export function handler(chain: Launchpads, feed: Feed, store: Store, logos: Logos, cfg: WebConfig) {
   const secure = cfg.site.startsWith("https:");
   const prefix = secure ? "__Host-" : "";
   const cookie = (name: string, value: string, maxAge: number) =>
@@ -111,7 +112,7 @@ export function handler(chain: Chain, feed: Feed, store: Store, logos: Logos, cf
       res.writeHead(200, { "content-type": file[1], "cache-control": file[1] === "font/woff2" ? "public, max-age=604800" : "no-cache" });
       return res.end(data);
     }
-    if (at === "GET /api/config") return json({ handle: cfg.handle, avatars: cfg.avatars, explorer: cfg.explorer });
+    if (at === "GET /api/config") return json({ handle: cfg.handle, avatars: cfg.avatars, pads: Object.fromEntries(chain.all.map((c) => [c.id, PADS[c.id]])) });
     if (at === "GET /api/coins") return json(await feed.list(), SHARED);
 
     const meta = /^GET \/meta\/(\d{1,15})$/.exec(at);
@@ -120,7 +121,7 @@ export function handler(chain: Chain, feed: Feed, store: Store, logos: Logos, cf
       if (!c) throw new Refuse(404, "No coin for this repo.");
       return json({
         name: c.name, symbol: c.symbol, image: (await logos.ids()).has(c.repoId) ? `${cfg.site}/logo/${c.repoId}` : `${cfg.avatars}/u/${c.accountId}`,
-        description: `The coin of github.com/${c.repo}, launched by the repo's owner.`,
+        description: describe(c.repo),
         external_link: `https://github.com/${c.repo}`,
       }, SHARED);
     }
@@ -128,9 +129,11 @@ export function handler(chain: Chain, feed: Feed, store: Store, logos: Logos, cf
     const logo = /^GET \/logo\/(\d{1,15})$/.exec(at);
     if (logo) {
       // only for launched coins, so nobody can use the site to host pictures
-      const known = (await chain.coins()).some((x) => x.repoId === logo[1]);
-      const pic = known ? await logos.get(logo[1]!) : null;
-      if (!pic) throw new Refuse(404, "No logo for this coin.");
+      const id = logo[1]!;
+      const pic = await logos.get(id);
+      // a launchpad may ask seconds after the launch, before the coin list here is fresh
+      const known = pic && ((await chain.coins()).some((x) => x.repoId === id) || (await chain.find(Number(id))));
+      if (!known) throw new Refuse(404, "No logo for this coin.");
       res.writeHead(200, { "content-type": pic.type, "cache-control": "public, max-age=3600, s-maxage=86400" });
       return res.end(pic.bytes);
     }
@@ -161,8 +164,20 @@ export function handler(chain: Chain, feed: Feed, store: Store, logos: Logos, cf
     if (at === "GET /api/me") {
       const u = user(req);
       if (!u?.id) return json(null);
-      const [coins, payout, pics] = await Promise.all([chain.coins(), chain.payoutOf(u.id), logos.ids()]);
-      return json({ login: u.login, id: u.id, payout, coins: coins.filter((c) => c.accountId === String(u.id)).map((c) => ({ ...c, logo: pics.has(c.repoId) })) });
+      const [pads, pics] = await Promise.all([
+        // a network that can't be read says so, instead of looking like there's nothing to collect
+        Promise.all(chain.all.map(async (c) => {
+          try {
+            const [coins, payout] = await Promise.all([c.coins(), c.payoutOf(u.id)]);
+            return { pad: c.id, payout, coins: coins.filter((x) => x.accountId === String(u.id)) };
+          } catch (e) {
+            console.error(`${c.id} account:`, brief(e));
+            return { pad: c.id, down: true, payout: null, coins: [] };
+          }
+        })),
+        logos.ids(),
+      ]);
+      return json({ login: u.login, id: u.id, pads: pads.map((p) => ({ ...p, coins: p.coins.map((c) => ({ ...c, logo: pics.has(c.repoId) })) })) });
     }
     if (at === "POST /api/logout") {
       await body(req);
@@ -173,26 +188,29 @@ export function handler(chain: Chain, feed: Feed, store: Store, logos: Logos, cf
       const b = await body(req);
       const u = user(req);
       if (!u?.id) throw new Refuse(401, "Please sign in again.");
-      const mine = (await chain.coins()).filter((c) => c.accountId === String(u.id));
-      if (!mine.length) throw new Refuse(400, "This GitHub account has no coins yet.");
+      const pad = chain.get(b.pad);
+      if (!pad) throw new Refuse(400, "Please reload the page and try again.");
+      const { name, network } = PADS[pad.id];
+      const mine = (await pad.coins()).filter((c) => c.accountId === String(u.id));
+      if (!mine.length) throw new Refuse(400, `This GitHub account has no coins on ${name} yet.`);
       if (at === "POST /api/payout") {
         const to = b.address;
         if (typeof to !== "string" || !isAddress(to) || /^0x0{40}$/.test(to)) {
-          throw new Refuse(400, "That isn't a valid Base address.");
+          throw new Refuse(400, `That isn't a valid ${network} address.`);
         }
-        const taken = [chain.pad, ...mine.map((c) => c.token)].map((x) => x.toLowerCase());
+        const taken = [...chain.all.map((c) => c.pad), ...mine.map((c) => c.token)].map((x) => x.toLowerCase());
         if (taken.includes(to.toLowerCase())) throw new Refuse(400, "That's a coin's address, not a wallet.");
-        await throttle(`payout:${u.id}`);
-        await chain.requestPayout(u.id, getAddress(to));
+        await throttle(`payout:${pad.id}:${u.id}`);
+        await pad.requestPayout(u.id, getAddress(to));
       } else {
         const coin = mine.find((c) => c.repoId === b.repoId);
         if (!coin) throw new Refuse(400, "That coin isn't yours.");
-        if (!(await chain.payoutOf(u.id)).current) throw new Refuse(400, "Your wallet address isn't active yet.");
+        if (!(await pad.payoutOf(u.id)).current) throw new Refuse(400, "Your wallet address isn't active yet.");
         if (coin.feesWei === "0") throw new Refuse(400, "There's nothing to collect yet.");
         await throttle(`collect:${u.id}:${coin.repoId}`);
-        await chain.pay(coin.repoId);
+        await pad.pay(coin.repoId);
       }
-      return json({ payout: await chain.payoutOf(u.id) });
+      return json({ payout: await pad.payoutOf(u.id) });
     }
     throw new Refuse(404, "Not found.");
   }
