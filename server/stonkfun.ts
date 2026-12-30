@@ -1,5 +1,5 @@
 // StonkFun, on Solana. There's no contract of ours here. Each coin's fees go to its own Squads vault, where every
-// withdrawal waits a day and the admin can cancel it. The store holds which GitHub account owns which coin; a note in
+// only this server can start a withdrawal. The store holds which GitHub account owns which coin; a note in
 // each launch transaction says the same, so the list can be rebuilt.
 import { createHmac } from "node:crypto";
 import * as squads from "@sqds/multisig";
@@ -15,6 +15,8 @@ import type { Store } from "./store.ts";
 
 const DAY = 86_400;
 const CHANGE_DELAY = 3 * DAY;
+/** Seconds a new coin's vault holds each withdrawal, so the admin can cancel it. The admin can change it per vault. */
+const WAIT = 0;
 /** An empty Solana account can't receive less than this, so each vault starts with it and always keeps it. */
 export const RESERVE = 890_880n;
 /** A launch costs about 0.005 SOL. Above this, stop instead of spending quietly. */
@@ -26,7 +28,7 @@ const { Permission, Permissions } = squads.types;
 type Row = { accountId: string; repo: string; name: string; symbol: string; at: number; mint: string; multisig: string; description?: string };
 type Wallet = { current: string | null; pending: string | null; readyAt: number };
 type Waiting = { index: bigint; total: bigint; amount: bigint; to: string; readyAt: number };
-type Live = { repoId: string; row: Row; multisig: PublicKey; vault: PublicKey; balance: bigint; cap: number; nextIndex: bigint; waiting: Waiting | null };
+type Live = { repoId: string; row: Row; multisig: PublicKey; vault: PublicKey; balance: bigint; cap: number; nextIndex: bigint; timeLock: number; waiting: Waiting | null };
 
 const now = () => Math.floor(Date.now() / 1000);
 const key = (s: string) => new PublicKey(s);
@@ -55,14 +57,14 @@ export class StonkPad implements Pad {
   readonly id = "stonkfun";
   private rpc: Connection;
   private bot: Keypair;
-  private o: { admin: PublicKey; treasury: PublicKey; dailyLimit: number; api: string };
+  private o: { admin: PublicKey; treasury: PublicKey; dailyLimit: number; api: string; wait: number };
   private store: Store;
   private cache: { at: number; coins: Promise<Coin[]> } | null = null;
   private queue: Promise<unknown> = Promise.resolve();
 
-  constructor(rpc: Connection, bot: Keypair, store: Store, o: { admin: PublicKey; treasury: PublicKey; dailyLimit: number; api?: string }) {
+  constructor(rpc: Connection, bot: Keypair, store: Store, o: { admin: PublicKey; treasury: PublicKey; dailyLimit: number; api?: string; wait?: number }) {
     this.rpc = rpc; this.bot = bot; this.store = store;
-    this.o = { ...o, api: o.api?.trim() || "https://stonkfun.xyz/api/public/v1" };
+    this.o = { ...o, wait: o.wait ?? WAIT, api: o.api?.trim() || "https://stonkfun.xyz/api/public/v1" };
   }
 
   // ---------------------------------------------------------------- what the store holds. Written only inside `inTurn`.
@@ -152,7 +154,7 @@ export class StonkPad implements Pad {
       const sent = message.instructions.map((x) => ({ to: message.accountKeys[x.accountIndexes[1]!]!.toBase58(), amount: Buffer.from(x.data).readBigUInt64LE(4) }));
       waiting.set(c.repoId, { index: c.index, total: sent.reduce((a, s) => a + s.amount, 0n), amount: sent[0]!.amount, to: sent[0]!.to, readyAt: Number(status.timestamp) + c.timeLock });
     });
-    return coins.map(({ index, timeLock: _, ...c }) => ({ ...c, nextIndex: index + 1n, waiting: waiting.get(c.repoId) ?? null }));
+    return coins.map(({ index, ...c }) => ({ ...c, nextIndex: index + 1n, waiting: waiting.get(c.repoId) ?? null }));
   }
 
   private free = (c: Live) => { const n = c.balance - RESERVE - (c.waiting?.total ?? 0n); return n > 0n ? n : 0n; };
@@ -215,7 +217,7 @@ export class StonkPad implements Pad {
         const { treasury } = await squads.accounts.ProgramConfig.fromAccountAddress(this.rpc, programConfig);
         await this.send([
           squads.instructions.multisigCreateV2({
-            treasury, creator: bot, multisigPda, createKey: createKey.publicKey, configAuthority: this.o.admin, threshold: 1, timeLock: DAY, rentCollector: bot,
+            treasury, creator: bot, multisigPda, createKey: createKey.publicKey, configAuthority: this.o.admin, threshold: 1, timeLock: this.o.wait, rentCollector: bot,
             members: [{ key: bot, permissions: Permissions.all() }, { key: this.o.admin, permissions: Permissions.fromPermissions([Permission.Vote]) }],
           }),
           SystemProgram.transfer({ fromPubkey: bot, toPubkey: vault, lamports: RESERVE }),
@@ -243,7 +245,7 @@ export class StonkPad implements Pad {
     !w ? { current: null, pending: null, readyAt: 0 } : w.pending && w.readyAt <= now() ? { current: w.pending, pending: null, readyAt: 0 } : w;
   payoutOf = async (accountId: number): Promise<Payout> => this.settled((await this.wallets())[accountId]);
 
-  /** The first address works at once, because every withdrawal then waits a day anyway. A change waits 3 days first. */
+  /** The first address works at once. A change waits 3 days first. */
   requestPayout(accountId: number, to: string): Promise<void> {
     return this.inTurn(async () => {
       const all = await this.wallets(), w = this.settled(all[accountId]);
@@ -252,7 +254,16 @@ export class StonkPad implements Pad {
     });
   }
 
-  /** Starts a withdrawal of everything a coin has earned. `settle` finishes it a day later. */
+  private async finish(multisigPda: PublicKey, transactionIndex: bigint) {
+    const { instruction } = await squads.instructions.vaultTransactionExecute({ connection: this.rpc, multisigPda, transactionIndex, member: this.bot.publicKey });
+    await this.send([
+      instruction,
+      // gives the bot back what the two records cost
+      squads.instructions.vaultTransactionAccountsClose({ multisigPda, rentCollector: this.bot.publicKey, transactionIndex }),
+    ], [], 200_000);
+  }
+
+  /** Withdraws everything a coin has earned. If its vault has a wait, or sending fails, `settle` finishes it later. */
   pay(repoId: string): Promise<void> {
     return this.inTurn(async () => {
       const [c] = await this.live(repoId);
@@ -271,22 +282,17 @@ export class StonkPad implements Pad {
         squads.instructions.proposalCreate({ multisigPda, transactionIndex, creator: member }),
         squads.instructions.proposalApprove({ multisigPda, transactionIndex, member }),
       ], [], 200_000);
+      if (c.timeLock) return;
+      await this.finish(multisigPda, transactionIndex).catch((e) => console.error(`stonkfun withdrawal for ${repoId}, will try again:`, brief(e)));
     });
   }
 
-  /** Sends every withdrawal whose day is over. */
+  /** Sends every withdrawal whose wait is over. */
   settle(): Promise<void> {
     return this.inTurn(async () => {
       for (const { repoId, multisig: multisigPda, waiting } of await this.live()) {
         if (!waiting || waiting.readyAt + 30 > now()) continue;
-        try {
-          const { instruction } = await squads.instructions.vaultTransactionExecute({ connection: this.rpc, multisigPda, transactionIndex: waiting.index, member: this.bot.publicKey });
-          await this.send([
-            instruction,
-            // gives the bot back what the two records cost
-            squads.instructions.vaultTransactionAccountsClose({ multisigPda, rentCollector: this.bot.publicKey, transactionIndex: waiting.index }),
-          ], [], 200_000);
-        } catch (e) { console.error(`stonkfun withdrawal for ${repoId}:`, brief(e)); }
+        await this.finish(multisigPda, waiting.index).catch((e) => console.error(`stonkfun withdrawal for ${repoId}:`, brief(e)));
       }
     });
   }

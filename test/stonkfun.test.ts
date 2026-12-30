@@ -63,7 +63,7 @@ test("shares are 90 and 10, and lose nothing to rounding", () => {
   assert.equal(capSol(undefined), 0);
 });
 
-test("on real Solana programs: launch, earn, withdraw after a day, cancel", { skip: !available && "LiteSVM has no Windows build", timeout: 110_000 }, async (t) => {
+test("on real Solana programs: launch, earn, withdraw with and without a wait, cancel", { skip: !available && "LiteSVM has no Windows build", timeout: 110_000 }, async (t) => {
   const [programConfig] = squads.getProgramConfigPda({});
   const s = await solanaFork(programConfig);
   t.after(s.stop);
@@ -73,8 +73,8 @@ test("on real Solana programs: launch, earn, withdraw after a day, cancel", { sk
   const bot = Keypair.generate(), admin = Keypair.generate(), treasury = Keypair.generate(), ada = Keypair.generate(), eve = Keypair.generate();
   s.fund(bot.publicKey, 100_000_000); s.fund(admin.publicKey, 100_000_000);
   const store = new FileStore(join(mkdtempSync(join(tmpdir(), "rc-sol-")), "s.json"));
-  const make = () => new StonkPad(s.connection, bot, store, { admin: admin.publicKey, treasury: treasury.publicKey, dailyLimit: 2, api: `http://127.0.0.1:${(api.address() as AddressInfo).port}` });
-  const pad = make(), fresh = async () => (await make().coins())[0]!; // no 10-second cache
+  const make = (wait?: number) => new StonkPad(s.connection, bot, store, { admin: admin.publicKey, treasury: treasury.publicKey, dailyLimit: 2, wait, api: `http://127.0.0.1:${(api.address() as AddressInfo).port}` });
+  const pad = make(86_400), fresh = async () => (await make().coins())[0]!; // no 10-second cache
   const have = (x: Keypair) => BigInt(s.get(x.publicKey)?.lamports ?? 0);
   const order = { repoId: 81, accountId: 502, repo: "lin/queue", name: "Tiny Queue", symbol: "QUEUE", contractURI: "https://www.clankrepo.xyz/meta/81", logo: "", description: "" };
 
@@ -148,4 +148,35 @@ test("on real Solana programs: launch, earn, withdraw after a day, cancel", { sk
   assert.equal(have(ada), 990_000_000n, "and can be collected again");
   s.skip(2 * 86_400);
   assert.equal((await pad.payoutOf(502)).current, eve.publicKey.toBase58(), "the change took effect after 3 days");
+
+  // the admin takes the wait away: what was on its way can go, and collecting then pays at once
+  s.fund(vault, 100_000_000);
+  await pad.pay("81");
+  await send([squads.instructions.multisigSetTimeLock({ multisigPda, configAuthority: admin.publicKey, timeLock: 0 })], [admin], 200_000);
+  s.skip(60);
+  await pad.settle();
+  assert.equal(have(eve), 90_000_000n);
+  for (const n of [2n, 3n]) {
+    s.fund(vault, 100_000_000);
+    const had = have(bot);
+    await pad.pay("81");
+    assert.equal(have(eve), n * 90_000_000n);
+    assert.ok(had - have(bot) < 100_000n, "the bot gets its deposit back");
+    assert.deepEqual([(await fresh()).waiting, (await fresh()).fees], [undefined, "0"]);
+  }
+  // if sending fails, the next round finishes it
+  s.fund(vault, 100_000_000);
+  const finish = (pad as any).finish;
+  (pad as any).finish = async () => { throw new Error("a node is down"); };
+  await pad.pay("81");
+  (pad as any).finish = finish;
+  assert.equal((await fresh()).waiting!.amount, "90000000");
+  s.skip(60);
+  await pad.settle();
+  assert.equal(have(eve), 360_000_000n);
+
+  // new coins start without a wait
+  await make().launch({ ...order, repoId: 82 });
+  const second = new PublicKey(JSON.parse((await store.read("stonkfun:coins"))!)[82].multisig);
+  assert.equal((await squads.accounts.Multisig.fromAccountAddress(s.connection, second)).timeLock, 0);
 });

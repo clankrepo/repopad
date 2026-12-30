@@ -85,13 +85,13 @@ There is no contract of ours on Solana, so this part leans on the server more th
 - The bot builds the launch itself, as https://stonkfun.xyz/developers describes, and stops if StonkFun's published settings
   differ from what it builds: StonkFun ignores such coins and never pays their creators.
 - Each coin has its own [Squads](https://squads.so) vault, which is the coin's creator, so fees land there and not in the bot's wallet.
-- Collecting starts a withdrawal that Squads holds for 1 day. The bot then sends it. `node scripts/solana-admin.ts` lists
-  withdrawals, and the admin can cancel one.
-- The first payout address works at once, because every withdrawal waits anyway. A new one starts after 3 days.
+- Collecting sends the SOL at once. The admin can give a vault a wait in Squads (`multisigSetTimeLock`); the bot then sends each
+  withdrawal when it's over. `node scripts/solana-admin.ts` lists those, and the admin can cancel one.
+- The first payout address works at once. A new one starts after 3 days.
 - Which GitHub account owns a coin, and its payout address, are kept in Redis. Each launch also writes the repo and account
   ids on Solana, so ownership can be rebuilt.
-- **The bot key can start a withdrawal to any address**, so a stolen one can take fees unless the admin cancels within the
-  day. The admin key can replace the bot or remove the wait. The Telegram alerts don't cover Solana yet.
+- **The bot key can withdraw to any address, at once**, so a stolen one can empty every StonkFun vault before anyone can act.
+  The admin key can replace the bot or add a wait. The Telegram alerts don't cover Solana yet.
 - The daily limit, one coin per repo, and the 90/10 split are the server's rules here, not a contract's.
 
 ## Telegram alerts

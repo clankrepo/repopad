@@ -194,7 +194,7 @@ function payoutForm(p, pad) {
     el("div", { class: "field" }, input, button),
     el("p", { class: "soft" }, p.current
       ? "A new address starts working after 3 days. Until then, fees keep going to your current one."
-      : solana ? "Use a Solana wallet you control, not an exchange deposit address. Each time you collect, the SOL arrives after 1 day. The wait protects you if someone gets into your GitHub account."
+      : solana ? "Use a Solana wallet you control, not an exchange deposit address. When you collect, the SOL arrives within a minute or so. Changing this wallet later takes 3 days."
       : `Use a wallet you control on ${network}. It starts working after 1 day, which protects you if someone gets into your GitHub account.`));
   form.addEventListener("submit", busy(button, "Saving…", () => api("/api/payout", { pad, address: input.value.trim() })));
   return form;
