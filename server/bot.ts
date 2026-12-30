@@ -168,6 +168,10 @@ export class Bot {
       await say(`${cmd.reason}\n\nTry: \`@${this.o.handle} launch FASTDB\``);
       return;
     }
+    if (await this.gh.isEmpty(repo.full_name)) {
+      await say("This repo is empty. Push some code first, then post the command again.");
+      return;
+    }
     const at = this.chain.get(cmd.pad);
     const { name: padName, network, trade } = PADS[cmd.pad];
     if (!at) {

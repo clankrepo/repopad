@@ -180,12 +180,13 @@ test("a stranger's comment doesn't hide the owner's in the same thread", async (
   await newBot().tick();
   assert.deepEqual(calls.map((c) => c.symbol), ["FASTDB"]);
 });
-test("edited, app-posted, fork, archived, empty, new and org repos can't launch", async () => {
+test("edited, app-posted, fork, archived, empty and org repos can't launch", async () => {
   // same-second edit: created_at and updated_at still match, only the edit history shows it
   gh.editedNodes.add(gh.say("ada/db", 1, ada, cmd).node_id);
   gh.say("ada/db", 2, ada, cmd, { performed_via_github_app: { id: 1 } });
   const org = { id: 40, login: "bigco", type: "Organization" };
-  const cases: [string, object][] = [["f", { fork: true }], ["a", { archived: true }], ["e", { size: 0 }], ["n", { created_at: new Date().toISOString() }]];
+  const cases: [string, object][] = [["f", { fork: true }], ["a", { archived: true }], ["e", {}]];
+  gh.empty.add("ada/e");
   cases.forEach(([n, over], i) => { gh.addRepo(ada, n, 10 + i, over); gh.say(`ada/${n}`, 1, ada, cmd); });
   gh.addRepo(org, "app", 50);
   gh.say("bigco/app", 1, ada, cmd);
@@ -198,6 +199,12 @@ test("edited, app-posted, fork, archived, empty, new and org repos can't launch"
   for (const [n] of cases) assert.equal(gh.replies(`ada/${n}`).length, 1, n);
   assert.equal(gh.replies("bigco/app").length, 0);
   assert.equal(gh.replies("ada/secret").length, 0);
+});
+test("a repo made a moment ago can launch, even while GitHub says its size is 0", async () => {
+  gh.addRepo(ada, "fresh", 60, { created_at: new Date().toISOString(), size: 0 });
+  gh.say("ada/fresh", 1, ada, cmd);
+  await newBot().tick();
+  assert.equal(calls.length, 1, gh.replies("ada/fresh").join());
 });
 test("retries after a failure, even across a restart", async () => {
   failing = 2;

@@ -122,6 +122,15 @@ export class GitHub {
     return { ...i, id: -i.id };
   }
   repo = (repo: string) => this.call<Repo>("GET", `/repos/${repo}`);
+  /** GitHub's `size` can say 0 for a repo that has files, so ask for a commit. An empty repo answers 409. */
+  async isEmpty(repo: string): Promise<boolean> {
+    try {
+      return (await this.call<unknown[]>("GET", `/repos/${repo}/commits?per_page=1`)).length === 0;
+    } catch (e) {
+      if (e instanceof GitHubError && e.status === 409) return true;
+      throw e;
+    }
+  }
   /** By permanent id, so it still finds a renamed repo. */
   repoById = (id: number) => this.call<Repo>("GET", `/repositories/${id}`);
   /** The last 52 weeks, or null while GitHub is still counting. */

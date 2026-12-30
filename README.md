@@ -10,7 +10,7 @@ A repo owner posts one GitHub comment, and the bot launches the repo's coin on C
 No wallet is needed to launch. Fees wait on-chain under the owner's GitHub account until they sign in and add an address.
 
 **Status:** live on Base at https://www.clankrepo.xyz since 2026-12-28. The Pons contract is
-built and tested but **not deployed**: until `PONS_PAD_ADDRESS` is set, the bot says Pons isn't open yet. Not independently audited.
+deployed, but launches on it aren't switched on yet: until `PONS_PAD_ADDRESS` is set, the bot says Pons isn't open yet. Not independently audited.
 
 ## Run it
 
@@ -36,7 +36,7 @@ Coins still launch only on local forks, the bot acts in one repo, and its replie
 
 ## Rules
 
-- Public, original, non-empty repos at least 30 days old, owned by a person. Organization repos aren't supported yet.
+- Public, original, non-empty repos of any age, owned by a person. Organization repos aren't supported yet.
 - The command can be a comment or an issue's own text, written by the repo's owner. Edited text is refused, because anyone with write access can edit it.
 - The ClankRepo account can launch from its own repos too. The bot checks those directly, because GitHub never notifies an account about its own words.
 - One coin per repo across both launchpads, keyed by GitHub's permanent repo id. The bot enforces this, because the two contracts can't see each other. The name and ticker can't be changed.
@@ -108,7 +108,8 @@ bot and the site from using the wallet at the same moment. Run the Telegram aler
 ClankRepoPad on Base: `0xEB866069b9bF764a62e6a6d0E5c37020Cfc579Ce`, from block 76519713. Limit at deployment: 2 launches
 per UTC day for everyone together. The admin changes it with `setDailyLimit`.
 
-### Pons (not yet deployed)
+PonsRepoPad on Robinhood Chain: `0xEB866069b9bF764a62e6a6d0E5c37020Cfc579Ce`, from block 149704451. It has the same address as
+the Base contract, because the same wallet deployed both as its first transaction. Same limit at deployment. Deployed with:
 
     cd contracts
     PAD_OWNER=… PAD_BOT=… PAD_TREASURY=… DAILY_LIMIT=2 forge script script/DeployPons.s.sol --rpc-url https://rpc.mainnet.chain.robinhood.com

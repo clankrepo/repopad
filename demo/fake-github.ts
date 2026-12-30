@@ -19,6 +19,8 @@ export class FakeGitHub {
   /** Who is signed in to the pretend github.com. */
   signedIn: User | null = null;
   failReplies = 0;
+  /** Repos without a single commit. */
+  empty = new Set<string>();
   private codes = new Map<string, { user: User; challenge: string }>();
   private tokens = new Map<string, User>();
   private ids = 1000;
@@ -115,6 +117,8 @@ export class FakeGitHub {
         const c = this.comments.find((x) => x.id === Number(m![2]));
         return c ? send(200, c) : send(404, {});
       }
+      m = /^GET \/repos\/([^/]+\/[^/]+)\/commits$/.exec(at);
+      if (m) return this.empty.has(m[1]!) ? send(409, { message: "Git Repository is empty." }) : send(200, [{ sha: "a" }]);
       m = /^GET \/repositories\/(\d+)$/.exec(at);
       if (m) {
         const r = [...this.repos.values()].find((x) => x.id === Number(m![1]));
