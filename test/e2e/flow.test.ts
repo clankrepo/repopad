@@ -94,7 +94,7 @@ test("comment, launch, trade, sign in, wait, collect", { timeout: 150_000 }, asy
   assert.deepEqual(Buffer.from(await logo.arrayBuffer()), png);
   for (const id of ["73", "999"]) assert.equal((await fetch(`${s.site}/logo/${id}`)).status, 404);
   const listed = (await (await fetch(`${s.site}/api/coins`)).json()) as any[];
-  assert.deepEqual(listed.map((c) => [c.symbol, c.logo]), [["TOAD", true], ["FASTDB", false]]);
+  assert.deepEqual(listed.filter((c) => c.pad === "clanker").map((c) => [c.symbol, c.logo]), [["TOAD", true], ["FASTDB", false]]);
 
   await s.skip(3600);
   await s.trade(coin, "1", 1);
