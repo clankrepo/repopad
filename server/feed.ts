@@ -42,6 +42,9 @@ export class Feed {
     return JSON.parse((await this.store.read("repos")) ?? "{}");
   }
 
+  /** What the repo says about itself, once it has been looked at. */
+  about = async (repoId: string) => { const f = (await this.saved())[repoId]; return f && !f.gone ? f.description ?? "" : null; };
+
   /** Updates the repos looked at longest ago. */
   async refresh(deadline = Infinity, now = Date.now()) {
     const coins = await this.chain.coins();

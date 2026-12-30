@@ -118,10 +118,13 @@ export function handler(chain: Launchpads, feed: Feed, store: Store, logos: Logo
     if (meta) {
       const c = (await chain.coins()).find((x) => x.repoId === meta[1]) ?? (await chain.planned(meta[1]!));
       if (!c) throw new Refuse(404, "No coin for this repo.");
+      const [about, plan] = await Promise.all([feed.about(c.repoId), chain.planned(c.repoId)]);
+      const links = { website: `https://github.com/${c.repo}` };
       return json({
         name: c.name, symbol: c.symbol, image: (await logos.ids()).has(c.repoId) ? `${cfg.site}/logo/${c.repoId}` : `${cfg.avatars}/u/${c.accountId}`,
-        description: describe(c.repo),
+        description: about === null && plan?.description ? plan.description : describe(c.repo, about),
         external_link: `https://github.com/${c.repo}`, external_url: `https://github.com/${c.repo}`, // Clanker's word for it, then Solana's
+        extensions: links, properties: { links }, // where StonkFun looks
       }, SHARED);
     }
 

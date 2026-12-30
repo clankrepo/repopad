@@ -59,6 +59,7 @@ function ridge(c) {
   const w = c.facts?.weeks;
   if (c.facts?.gone) return el("p", { class: "none" }, "This repo is no longer public.");
   if (!w?.length) return el("p", { class: "none" }, "Counting commits…");
+  if (!w.some(Boolean)) return el("p", { class: "none" }, `No commits in the last year.${c.facts.pushedAt ? ` Last push ${ago(Date.parse(c.facts.pushedAt))}.` : ""}`);
   const W = 1000, H = 100, top = Math.sqrt(Math.max(12, ...w));
   const pts = w.map((v, i) => [(i / (w.length - 1)) * W, H - 2 - (Math.sqrt(v) / top) * (H - 8)]);
   let line = `M${pts[0][0]} ${pts[0][1].toFixed(1)}`;
@@ -151,7 +152,7 @@ function drawCoin() {
   $("coin").replaceChildren(back, el("div", { class: "big", hue: hue(c) },
     el("div", { class: "title" }, face(c), el("h1", {}, `$${c.symbol}`)),
     el("p", { class: "about" }, f?.description || `The coin of ${repoOf(c)}.`),
-    ridge(c), f?.weeks && el("div", { class: "scale" }, el("span", {}, "A year ago"), el("span", {}, "Commits a week"), el("span", {}, "Now"))),
+    ridge(c), f?.weeks?.some(Boolean) && el("div", { class: "scale" }, el("span", {}, "A year ago"), el("span", {}, "Commits a week"), el("span", {}, "Now"))),
     el("dl", { class: "facts" },
       fact("Value", value(c)), fact("Launched on", padOf(c).name), d && fact("24 hours", d.text, d.tone),
       c.market?.volume24h != null && fact("Traded in 24 hours", `$${short.format(c.market.volume24h)}`),

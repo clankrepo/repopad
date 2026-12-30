@@ -38,7 +38,7 @@ export interface Pad {
   walletAddress(text: string): Promise<string | null>;
   requestPayout(accountId: number, to: string): Promise<void>;
   pay(repoId: string): Promise<void>;
-  planned?(repoId: string): Promise<Pick<Coin, "repoId" | "accountId" | "repo" | "name" | "symbol"> | null>;
+  planned?(repoId: string): Promise<Pick<Coin, "repoId" | "accountId" | "repo" | "name" | "symbol"> & { description?: string } | null>;
   settle?(): Promise<void>;
 }
 

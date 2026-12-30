@@ -49,6 +49,7 @@ test("comment, launch, trade, sign in, wait, collect", { timeout: 150_000 }, asy
   const meta = (await (await fetch(`${s.site}/meta/73`)).json()) as any;
   assert.equal(meta.external_link, "https://github.com/demo-ada/fastdb");
 
+  assert.equal(meta.extensions.website, "https://github.com/demo-ada/fastdb");
   assert.match(meta.image, /\/u\/501$/);
   const toad = (await (await fetch(`${s.site}/meta/75`)).json()) as any;
   assert.equal(toad.image, `${s.site}/logo/75`);

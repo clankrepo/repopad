@@ -23,7 +23,7 @@ const PLATFORM_BPS = 1_000n;
 const MEMO = new PublicKey("MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr");
 const { Permission, Permissions } = squads.types;
 
-type Row = { accountId: string; repo: string; name: string; symbol: string; at: number; mint: string; multisig: string };
+type Row = { accountId: string; repo: string; name: string; symbol: string; at: number; mint: string; multisig: string; description?: string };
 type Wallet = { current: string | null; pending: string | null; readyAt: number };
 type Waiting = { index: bigint; total: bigint; amount: bigint; to: string; readyAt: number };
 type Live = { repoId: string; row: Row; multisig: PublicKey; vault: PublicKey; balance: bigint; cap: number; nextIndex: bigint; waiting: Waiting | null };
@@ -176,7 +176,7 @@ export class StonkPad implements Pad {
   /** Details of a coin that is about to launch, because StonkFun may ask for them within seconds. */
   async planned(repoId: string) {
     const r = (await this.rows())[repoId];
-    return r ? { repoId, accountId: r.accountId, repo: r.repo, name: r.name, symbol: r.symbol } : null;
+    return r ? { repoId, accountId: r.accountId, repo: r.repo, name: r.name, symbol: r.symbol, description: r.description } : null;
   }
   async tokenOf(repoId: number): Promise<string> {
     return (await this.rows())[repoId]?.mint ?? this.derive("mint", repoId).publicKey.toBase58();
@@ -206,7 +206,7 @@ export class StonkPad implements Pad {
 
       // written first, so a coin can never exist without its owner on record
       const rows = await this.rows();
-      rows[i.repoId] = { accountId: String(i.accountId), repo: i.repo, name: i.name, symbol: i.symbol, at: now(), mint: mint.publicKey.toBase58(), multisig: multisigPda.toBase58() };
+      rows[i.repoId] = { accountId: String(i.accountId), repo: i.repo, name: i.name, symbol: i.symbol, at: now(), mint: mint.publicKey.toBase58(), multisig: multisigPda.toBase58(), description: i.description };
       await this.store.write("stonkfun:coins", JSON.stringify(rows));
 
       const bot = this.bot.publicKey;

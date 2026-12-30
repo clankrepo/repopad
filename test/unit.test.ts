@@ -13,7 +13,7 @@ import { Launchpads } from "../server/launchpads.ts";
 import { identify, Logos } from "../server/logo.ts";
 import { brief } from "../server/log.ts";
 import { mineSalt } from "../server/mine.ts";
-import type { PadId } from "../server/pads.ts";
+import { describe, type PadId } from "../server/pads.ts";
 import { open, seal } from "../server/session.ts";
 import { FileStore } from "../server/store.ts";
 
@@ -40,6 +40,13 @@ test("reads which launchpad to use, and asks when it isn't clear", () => {
   for (const s of ["FASTDB pons", "FASTDB Pons", "FASTDB on pump", "FASTDB via pons", "FASTDB Fast on pons please", "on pons", "PONS on pons", "FASTDB stonkfun", "FASTDB on solana", "FASTDB Fast on stonk please", "STONK"]) {
     assert.equal(p(`@clankrepo launch ${s}`)?.kind, "invalid", s);
   }
+});
+test("a coin's description starts with the repo's own", () => {
+  const end = "The coin of github.com/a/b, launched by the repo's owner.";
+  for (const none of [undefined, null, " "]) assert.equal(describe("a/b", none), end);
+  assert.equal(describe("a/b", "A fast\n database"), `A fast database. ${end}`);
+  assert.equal(describe("a/b", "Really?"), `Really? ${end}`);
+  assert.ok(describe("a/b", "x".repeat(999)).length < 270);
 });
 test("ignores talk about the command", () => {
   for (const s of [

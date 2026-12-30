@@ -197,7 +197,7 @@ export class Bot {
     }
     const token = await at.launch({
       repoId: repo.id, accountId: repo.owner.id, repo: repo.full_name, name, symbol: cmd.symbol,
-      contractURI: `${this.o.site}/meta/${repo.id}`, description: describe(repo.full_name),
+      contractURI: `${this.o.site}/meta/${repo.id}`, description: describe(repo.full_name, repo.description),
       logo: cmd.image ? `${this.o.site}/logo/${repo.id}` : `${this.o.avatars}/u/${repo.owner.id}`,
     });
     this.o.log?.(`launched ${cmd.symbol} for ${repo.full_name}: ${token}`);

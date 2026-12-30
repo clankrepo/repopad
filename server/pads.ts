@@ -15,4 +15,8 @@ export const PADS: Record<PadId, PadInfo> = {
   pons: { name: "Pons", network: "Robinhood Chain", explorer: "https://robinhoodchain.blockscout.com", dex: "robinhood", trade: "https://ponsfamily.com/launchpad/", coin: "ETH", decimals: 18 },
   stonkfun: { name: "StonkFun", network: "Solana", explorer: "https://solscan.io", dex: "solana", trade: "https://stonkfun.xyz/token/", coin: "SOL", decimals: 9, min: 10_000_000 },
 };
-export const describe = (repo: string) => `The coin of github.com/${repo}, launched by the repo's owner.`;
+/** A coin's public description: the repo's own words from GitHub, if it has any, then where it came from. */
+export const describe = (repo: string, about?: string | null) => {
+  const said = (about ?? "").replace(/\s+/g, " ").trim().slice(0, 200);
+  return `${said}${said && !/[.!?]$/.test(said) ? "." : ""} The coin of github.com/${repo}, launched by the repo's owner.`.trim();
+};
