@@ -15,7 +15,7 @@ No wallet is needed to launch. Fees wait on-chain under the owner's GitHub accou
 **Status:** live on Base at https://www.clankrepo.xyz since 2026-12-28. Pons went
 live on 2026-12-30. StonkFun went live on 2026-12-30
 with a test coin, and its first fees were collected the same day. Bankr went live on 2026-12-30 too.
-pump.fun was added last, and no coin has launched there yet. Not independently audited.
+pump.fun went live on 2026-12-30 as well. Not independently audited.
 
 ## Run it
 
