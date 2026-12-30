@@ -19,6 +19,8 @@ export class Launchpads<C extends One = Pad> {
 
   isAside = (pad: PadId, repoId: string | number) => this.aside.has(`${pad}:${repoId}`);
 
+  isExtra = (pad: PadId, repoId: string | number) => this.extra.has(`${pad}:${repoId}`);
+
   get = (id: unknown): C | undefined => this.all.find((c) => c.id === id);
 
   /**
@@ -40,7 +42,7 @@ export class Launchpads<C extends One = Pad> {
   /** Where this repo's coin is. Fails if any network can't be read: a repo gets one coin in total,
    *  unless it was given an extra launch on `wanted`. */
   async find(repoId: number, wanted?: PadId): Promise<{ pad: PadId; token: string } | null> {
-    const only = wanted && this.extra.has(`${wanted}:${repoId}`) ? wanted : null;
+    const only = wanted && this.isExtra(wanted, repoId) ? wanted : null;
     const has = await Promise.all(this.all.map(async (c) => (!only || c.id === only) && !this.isAside(c.id, repoId) && c.isLaunched(repoId)));
     const at = this.all[has.indexOf(true)];
     return at ? { pad: at.id, token: await at.tokenOf(repoId) } : null;

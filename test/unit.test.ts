@@ -142,6 +142,7 @@ const chain: Launcher = {
   find: async (id) => (launched.has(id) ? { pad: calls.find((c) => c.repoId === id)?.pad ?? "clanker", token: launched.get(id)! } : null),
   launchesInLastDay: async (acc) => calls.filter((c) => c.accountId === acc).length,
   roomToday: async () => !full,
+  isExtra: (pad, id) => pad === "bankr" && id === 104,
   get: (pad) => (pad === "pons" && ponsOff ? undefined : {
     launch: async (i) => {
       if (failing > 0) { failing--; throw new Error("rpc down"); }
@@ -279,6 +280,10 @@ test("one account can't use up everyone's launches", async () => {
   await newBot().tick();
   assert.equal(calls.length, 3);
   assert.match(gh.replies("ada/r4")[0]!, /3 coins a day/);
+  gh.say("ada/r3", 1, ada, `${cmd} on bankr`);
+  gh.say("ada/r4", 1, ada, `${cmd} on bankr`);
+  await newBot().tick();
+  assert.deepEqual(calls.slice(3).map((c) => [c.pad, c.repoId]), [["bankr", 104]], "only the repo given an extra launch gets past it");
 });
 test("the attached picture is copied and becomes the logo", async () => {
   gh.addRepo(ada, "db", 1); gh.assets.set(ASSET, png(64, 64));

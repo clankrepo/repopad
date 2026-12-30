@@ -12,6 +12,8 @@ export type Launcher = {
   find(repoId: number, wanted?: PadId): Promise<{ pad: PadId; token: string } | null>;
   launchesInLastDay(accountId: number): Promise<number>;
   roomToday(pad: PadId): Promise<boolean>;
+  /** We gave this repo an extra launch there, so its owner's own daily limit doesn't apply. */
+  isExtra(pad: PadId, repoId: number): boolean;
   /** undefined if this launchpad isn't switched on. */
   get(pad: PadId): { launch(i: LaunchOrder): Promise<string> } | undefined;
 };
@@ -179,7 +181,7 @@ export class Bot {
       await say(`Launching on ${padName} isn't open yet.`);
       return;
     }
-    if ((await this.chain.launchesInLastDay(repo.owner.id)) >= MAX_LAUNCHES_PER_ACCOUNT_PER_DAY) {
+    if (!this.chain.isExtra(cmd.pad, repo.id) && (await this.chain.launchesInLastDay(repo.owner.id)) >= MAX_LAUNCHES_PER_ACCOUNT_PER_DAY) {
       await say(`Each account can launch ${MAX_LAUNCHES_PER_ACCOUNT_PER_DAY} coins a day. Please try again tomorrow.`);
       return;
     }

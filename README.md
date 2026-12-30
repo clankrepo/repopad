@@ -142,7 +142,7 @@ The bot and the site run either as one long-running server (`npm start`) or on V
 | `CRON_SECRET` | 32 or more random characters. Vercel only |
 | `HIDDEN_COINS` | Optional: repo ids, separated by commas, left out of the feed. Their own pages and fees still work. Redeploy after changing it |
 | `SET_ASIDE` | Optional: coins launched by mistake, as `clanker:<repo id>`, separated by commas. The feed and the one-coin rule ignore them, so the repo can launch once more on another launchpad. Their fees can still be collected. Redeploy after changing it |
-| `EXTRA_LAUNCH` | Optional: `stonkfun:<repo id>`, separated by commas: repos that may launch there once although they have a coin elsewhere. Redeploy after changing it |
+| `EXTRA_LAUNCH` | Optional: `stonkfun:<repo id>`, separated by commas: repos that may launch there once although they have a coin elsewhere, or their owner has used up the day's 3 launches. `bankr:` and the others work too. Redeploy after changing it |
 | `HIDDEN_LOGOS` | Optional: repo ids, separated by commas, whose logo must not be shown. Redeploy after changing it |
 | `TEST_REPO` | Optional: act in this one repo only, and mark replies as tests |
 
