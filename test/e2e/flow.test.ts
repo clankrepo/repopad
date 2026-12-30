@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
+import { createLaunchClient } from "@bankr/launch-sdk";
+import { bankrPadAbi } from "../../server/abi.ts";
 import { startStack } from "../../demo/stack.ts";
 import { Watcher } from "../../server/watcher.ts";
 import { mkdtempSync } from "node:fs";
@@ -139,3 +141,42 @@ test("the same on Pons, with its own wallet address", { timeout: 150_000 }, asyn
   assert.equal((await post("/api/collect", cookie, { repoId: "81", pad: "pons" })).status, 200);
   assert.equal(await s.ponsPub.getBalance({ address: wallet }), owed);
 });
+
+test("the same on Bankr, where the first wallet works at once", { timeout: 150_000 }, async () => {
+  const kit = { id: 503, login: "demo-kit", type: "User" };
+  s.gh.addRepo(kit, "lens", 91);
+  s.gh.say("demo-kit/lens", 1, kit, `@${s.gh.bot.login} launch LENS Tiny Lens on bankr\nwebsite: https://lens.dev`);
+  await s.bot.tick();
+  const coin = (await s.chain.get("bankr")!.coins()).find((c) => c.repoId === "91")!;
+  assert.ok(coin, s.gh.replies("demo-kit/lens").join());
+  assert.deepEqual([coin.pad, coin.name, coin.symbol, coin.repo, coin.fees], ["bankr", "Tiny Lens", "LENS", "demo-kit/lens", "0"]);
+  assert.ok(coin.cap > 0.3 && coin.cap < 50, `start value ${coin.cap}`);
+  assert.ok(s.gh.replies("demo-kit/lens")[0]!.includes(`https://bankr.bot/launches/${coin.token}`));
+  const uri = await s.pub.readContract({ address: coin.token as `0x${string}`, abi: [{ type: "function", name: "tokenURI", stateMutability: "view", inputs: [], outputs: [{ type: "string" }] }], functionName: "tokenURI" });
+  assert.equal(uri, `${s.site}/meta/91`);
+  assert.equal(((await (await fetch(uri)).json()) as any).external_url, "https://lens.dev/");
+
+  await s.skip(60); // past the opening fee
+  await s.trade(coin, "0.02", 5);
+  const terms = await feesOf(coin.token as `0x${string}`);
+  // of 0.1 ETH: 2%, less Bankr's 30%, then 90 to the owner and 10 to ClankRepo
+  assert.ok(near(terms.owner, 126n * 10n ** 13n), `owner ${terms.owner}`);
+  assert.ok(near(terms.treasury, 14n * 10n ** 13n), `treasury ${terms.treasury}`);
+
+  const cookie = await signIn(kit), wallet = privateKeyToAccount(generatePrivateKey()).address;
+  const set = await post("/api/payout", cookie, { address: wallet, pad: "bankr" });
+  assert.deepEqual([set.body.payout?.current, set.body.payout?.pending], [wallet, null], JSON.stringify(set.body));
+  await new Promise((r) => setTimeout(r, 10_500));
+  const mine = (await me(cookie)).pads.find((x: any) => x.pad === "bankr");
+  assert.equal(BigInt(mine.coins[0].fees), terms.owner);
+  assert.equal((await post("/api/collect", cookie, { repoId: "91", pad: "bankr" })).status, 200);
+  assert.equal(await s.pub.getBalance({ address: wallet }), terms.owner, "paid in ETH");
+});
+const near = (a: bigint, b: bigint) => a > b - b / 100n && a < b + b / 100n;
+/** What Bankr's own ledger says each side is owed. */
+async function feesOf(token: `0x${string}`) {
+  const client = createLaunchClient({ chain: "base", rpcUrl: s.rpc, fork: true });
+  const vault = await s.pub.readContract({ address: s.bankrPad, abi: bankrPadAbi, functionName: "vaultOf", args: [91n] });
+  const [owner, treasury] = await Promise.all([vault, s.treasury].map((a) => client.fees.get(token, a)));
+  return { owner: owner!.claimableQuote, treasury: treasury!.claimableQuote };
+}

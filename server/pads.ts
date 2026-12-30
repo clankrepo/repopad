@@ -1,5 +1,5 @@
 // The launchpads a coin can be launched on, and everything about them that isn't a setting.
-export type PadId = "clanker" | "pons" | "stonkfun";
+export type PadId = "clanker" | "bankr" | "pons" | "stonkfun";
 export type PadInfo = {
   name: string; network: string; explorer: string;
   /** DexScreener's name for the network. */
@@ -9,11 +9,14 @@ export type PadInfo = {
   coin: "ETH" | "SOL"; decimals: number;
   /** The smallest amount an owner can collect. */
   min?: number;
+  /** An owner's first payout address works at once. */
+  instant?: true;
 };
 export const PADS: Record<PadId, PadInfo> = {
   clanker: { name: "Clanker", network: "Base", explorer: "https://basescan.org", dex: "base", trade: "https://www.clanker.world/clanker/", coin: "ETH", decimals: 18 },
+  bankr: { name: "Bankr", network: "Base", explorer: "https://basescan.org", dex: "base", trade: "https://bankr.bot/launches/", coin: "ETH", decimals: 18, instant: true },
   pons: { name: "Pons", network: "Robinhood Chain", explorer: "https://robinhoodchain.blockscout.com", dex: "robinhood", trade: "https://ponsfamily.com/launchpad/", coin: "ETH", decimals: 18 },
-  stonkfun: { name: "StonkFun", network: "Solana", explorer: "https://solscan.io", dex: "solana", trade: "https://stonkfun.xyz/token/", coin: "SOL", decimals: 9, min: 10_000_000 },
+  stonkfun: { name: "StonkFun", network: "Solana", explorer: "https://solscan.io", dex: "solana", trade: "https://stonkfun.xyz/token/", coin: "SOL", decimals: 9, min: 10_000_000, instant: true },
 };
 /** A coin's public description: the repo's own words from GitHub, if it has any, then where it came from. */
 export const describe = (repo: string, about?: string | null) => {

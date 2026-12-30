@@ -1,4 +1,4 @@
-// Everything running locally: forks of Base and Robinhood Chain, both pads, a pretend GitHub, the bot and the site. Needs `anvil` and a
+// Everything running locally: forks of Base and Robinhood Chain, all their pads, a pretend GitHub, the bot and the site. Needs `anvil` and a
 // compiled contracts/out (forge build).
 import { spawn } from "node:child_process";
 import { mkdtempSync, readFileSync } from "node:fs";
@@ -10,19 +10,21 @@ import { createPublicClient, createTestClient, createWalletClient, encodeAbiPara
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { base, robinhood } from "viem/chains";
 import { Bot } from "../server/bot.ts";
-import { ponsFactoryAbi } from "../server/abi.ts";
-import { ClankerChain, PonsChain, type Coin } from "../server/chain.ts";
+import { bankrFactoryAbi, ponsFactoryAbi } from "../server/abi.ts";
+import { BankrChain, ClankerChain, PonsChain, type Coin } from "../server/chain.ts";
 import { Feed } from "../server/feed.ts";
 import { GitHub } from "../server/github.ts";
 import { Launchpads } from "../server/launchpads.ts";
 import { Logos } from "../server/logo.ts";
 import { FileStore } from "../server/store.ts";
 import { handler } from "../server/web.ts";
+import { setupBankr } from "../scripts/bankr-setup.ts";
 import { FakeGitHub } from "./fake-github.ts";
 
 const FACTORY = "0x572e88D3cD7f23E4241EB6ceDD96667271bF09A0";
 const ESCROW = "0x5dd237d1f716C65426CCd2FAe82B95109825FA61";
 const WETH = "0x4200000000000000000000000000000000000006";
+const BANKR_FACTORY = "0x8cdE4Edb9A51909eef93F102f5Ce1b950769792E";
 const PONS_FACTORY = "0x134216dE473810945cD63d6c874e7a5c42E64ced";
 const artifact = (path: string) => {
   const a = JSON.parse(readFileSync(new URL(`../contracts/out/${path}.json`, import.meta.url), "utf8"));
@@ -107,11 +109,15 @@ export async function startStack(o: {
       P.deploy(owner, "PonsRepoPad.sol/PonsRepoPad", [owner.account.address, botWallet.account.address, PONS_FACTORY, treasury, 25]),
     ]);
 
+    // after the Clanker pad, because one wallet can't send two things at once
+    const bankrPad = await B.deploy(owner, "BankrRepoPad.sol/BankrRepoPad", [owner.account.address, botWallet.account.address, BANKR_FACTORY, 25, 0]);
+    const launchpadId = await setupBankr({ key: owner.key, treasury, bot: botWallet.account.address, rpc: B.rpc, fork: true });
+
     await gh.listen();
     const port = o.port ?? (await freePort());
     const site = `http://localhost:${port}`;
     const store = new FileStore(join(mkdtempSync(join(tmpdir(), "clank-repo-")), "bot.json"));
-    const chain = new Launchpads<ClankerChain | PonsChain>([new ClankerChain(B.rpc, pad, botWallet.key, store), new PonsChain(P.rpc, ponsPad, botWallet.key, store)]);
+    const chain = new Launchpads<ClankerChain | BankrChain | PonsChain>([new ClankerChain(B.rpc, pad, botWallet.key, store), new BankrChain(B.rpc, bankrPad, launchpadId, botWallet.key, store, true), new PonsChain(P.rpc, ponsPad, botWallet.key, store)]);
     const github = o.live?.github ?? new GitHub(gh.url, "bot-token");
     const logos = new Logos(store, o.live ? {} : { web: gh.url });
     const feed = new Feed(chain, github, store, logos);
@@ -133,7 +139,22 @@ export async function startStack(o: {
       ]);
       return { currency0: ZERO, currency1: token, fee: l.poolFee, tickSpacing: l.tickSpacing, hooks };
     };
+    let wethSwapper: Address | undefined;
     const trade = async (c: Pick<Coin, "pad" | "token">, ethEach: string, times: number) => {
+      if (c.pad === "bankr") {
+        const at = { address: BANKR_FACTORY, abi: bankrFactoryAbi } as const;
+        const [manager, [, key]] = await Promise.all([
+          B.pub.readContract({ ...at, functionName: "poolManager" }), B.pub.readContract({ ...at, functionName: "poolOf", args: [c.token as Address] }),
+        ]);
+        wethSwapper ??= await B.deploy(trader, "WethSwapper.sol/WethSwapper", [manager, WETH]);
+        const wallet = createWalletClient({ chain: base, transport: http(B.rpc), account: trader.account });
+        for (let n = 0; n < times; n++) {
+          // a fresh wallet each time, because none may hold more than 2% on the first day
+          const hash = await wallet.writeContract({ address: wethSwapper, abi: artifact("WethSwapper.sol/WethSwapper").abi, functionName: "buy", args: [key, actor().account.address], value: parseEther(ethEach) });
+          if ((await B.pub.waitForTransactionReceipt({ hash })).status !== "success") throw new Error("buy failed");
+        }
+        return;
+      }
       if (c.pad === "pons") {
         const manager = await P.pub.readContract({ address: PONS_FACTORY, abi: ponsFactoryAbi, functionName: "poolManager" });
         return P.buy(trader, await ponsKey(c.token as Address), manager, ethEach, times);
@@ -161,7 +182,7 @@ export async function startStack(o: {
     };
     const skip = async (seconds: number) => { await Promise.all([B.skip(seconds), P.skip(seconds)]); };
     return {
-      gh, chain, bot, feed, site, pad, ponsPad, pub: B.pub, ponsPub: P.pub, rpc: B.rpc, ponsRpc: P.rpc,
+      gh, chain, bot, feed, site, pad, bankrPad, launchpadId, treasury, ponsPad, pub: B.pub, ponsPub: P.pub, rpc: B.rpc, ponsRpc: P.rpc,
       botKey: botWallet.key, trade, sweep, skip, stop,
     };
   } catch (e) {

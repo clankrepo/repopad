@@ -49,6 +49,7 @@
       <fieldset class="where" id="where" hidden>
         <legend>Launch on</legend>
         <label><input type="radio" name="pad" value="clanker" checked><span><b>Clanker</b>Base</span></label>
+        <label><input type="radio" name="pad" value="bankr"><span><b>Bankr</b>Base</span></label>
         <label><input type="radio" name="pad" value="pons"><span><b>Pons</b>Robinhood Chain</span></label>
         <label><input type="radio" name="pad" value="stonkfun"><span><b>StonkFun</b>Solana</span></label>
       </fieldset>
@@ -75,6 +76,15 @@
       <div><dt>10%</dt><dd>ClankRepo</dd></div>
     </dl>
     <p class="soft">These are shares of what's left after Clanker takes its cut.</p>
+    </div>
+    <div data-pad="bankr" hidden>
+    <h2>Where the 2% trading fee goes</h2>
+    <div class="split two" aria-hidden="true"><i></i><i></i></div>
+    <dl class="shares two">
+      <div><dt>90%</dt><dd>You, the repo's owner</dd></div>
+      <div><dt>10%</dt><dd>ClankRepo</dd></div>
+    </dl>
+    <p class="soft">These are shares of what's left after Bankr takes 30% of the fee. Buying costs more for the first 30 seconds, and no wallet can hold more than 2% of the supply for the first 24 hours. Both slow down snipers.</p>
     </div>
     <div data-pad="pons" hidden>
     <h2>Where the 2% trading fee goes</h2>
@@ -111,7 +121,7 @@
 </main>
 <footer>
   <p>Coins can lose all their value. Owning one doesn't give you a share of the project.</p>
-  <p>Not affiliated with GitHub, Clanker, Pons or StonkFun.</p>
+  <p>Not affiliated with GitHub, Clanker, Bankr, Pons or StonkFun.</p>
 </footer>
 </body>
 </html>

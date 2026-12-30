@@ -4,7 +4,9 @@ import {
 } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { base, robinhood } from "viem/chains";
-import { factoryAbi, padAbi, ponsFactoryAbi, ponsPadAbi } from "./abi.ts";
+import { createLaunchClient, percentToPips } from "@bankr/launch-sdk";
+import { padAuthorizer } from "@bankr/launch-sdk/server";
+import { bankrFactoryAbi, bankrPadAbi, factoryAbi, padAbi, ponsFactoryAbi, ponsPadAbi } from "./abi.ts";
 import { mineSalt } from "./mine.ts";
 import { brief } from "./log.ts";
 import type { PadId } from "./pads.ts";
@@ -47,10 +49,10 @@ const extsloadAbi = [{ type: "function", name: "extsload", stateMutability: "vie
 const ZERO_SLOT: Hex = `0x${"00".repeat(32)}`;
 const orNull = (a: Address) => (a === ZERO ? null : a);
 
-/** ETH is always currency0, so the pool's price is coins per ETH. */
-function capEth(slot0: unknown, supply: unknown): number {
+/** A pool's price is currency1 per currency0. */
+function capEth(slot0: unknown, supply: unknown, ethFirst: boolean): number {
   const root = typeof slot0 === "string" ? Number(BigInt(slot0) & ((1n << 160n) - 1n)) / 2 ** 96 : 0;
-  return root > 0 && typeof supply === "bigint" ? Number(supply) / 1e18 / root ** 2 : 0;
+  return root > 0 && typeof supply === "bigint" ? (Number(supply) / 1e18) * (ethFirst ? root ** -2 : root ** 2) : 0;
 }
 
 export type LaunchOrder = {
@@ -58,19 +60,21 @@ export type LaunchOrder = {
   contractURI: string; logo: string; description: string;
 };
 type PoolKey = { hook: Address; fee: number; tickSpacing: number };
+type Pool = { id: Hex; ethFirst: boolean };
 
 /** A Uniswap v4 pool pairing ETH (always currency0) with a coin. */
-const poolId = (token: Address, k: PoolKey) => keccak256(encodeAbiParameters(
+const ethPool = (token: Address, k: PoolKey): Pool => ({ ethFirst: true, id: keccak256(encodeAbiParameters(
   [{ type: "address" }, { type: "address" }, { type: "uint24" }, { type: "int24" }, { type: "address" }],
   [ZERO, token, k.fee, k.tickSpacing, k.hook],
-));
+)) });
 /** Where Uniswap's PoolManager keeps a pool's price. */
 const priceSlot = (id: Hex) => keccak256(encodeAbiParameters([{ type: "bytes32" }, { type: "uint256" }], [id, 6n]));
 
-/** One of our contracts. Both have the same payout functions and views, so only launching and pools differ. */
+/** One of our contracts. They all have the same payout functions and views, so only launching and pools differ. */
 export abstract class Chain implements Pad {
   abstract readonly id: PadId;
   readonly pad: Address;
+  private network: number;
   private store: Store;
   protected client;
   protected wallet;
@@ -79,19 +83,20 @@ export abstract class Chain implements Pad {
 
   constructor(network: Network, urls: string, pad: Address, botKey: Hex, store: Store) {
     this.pad = pad;
+    this.network = network.id; // launchpads on one network share the bot's wallet there
     this.store = store;
     const transport = rpc(urls);
     this.client = createPublicClient({ chain: network, transport, pollingInterval: 1_000 });
     this.wallet = createWalletClient({ chain: network, transport, account: privateKeyToAccount(botKey) });
   }
 
-  protected abstract pools(tokens: Address[]): Promise<{ manager: Address; keys: PoolKey[] }>;
+  protected abstract pools(tokens: Address[]): Promise<{ manager: Address; list: Pool[] }>;
   abstract launch(i: LaunchOrder): Promise<Address>;
 
   /** One transaction at a time, here and on every other machine, so nonces never collide. */
   protected inTurn<T>(job: () => Promise<T>): Promise<T> {
     const locked = async () => {
-      const release = await this.store.lock(this.id === "clanker" ? "wallet" : `wallet:${this.id}`, 180_000, 60_000);
+      const release = await this.store.lock(this.network === base.id ? "wallet" : `wallet:${this.id}`, 180_000, 60_000);
       if (!release) throw new Error("the wallet is busy");
       try { return await job(); } finally { await release(); }
     };
@@ -193,7 +198,7 @@ export abstract class Chain implements Pad {
         contracts: list.flatMap((c, i) => [
           {
             address: pools?.manager ?? c.token, abi: extsloadAbi, functionName: "extsload",
-            args: [pools ? priceSlot(poolId(c.token, pools.keys[i]!)) : ZERO_SLOT],
+            args: [pools ? priceSlot(pools.list[i]!.id) : ZERO_SLOT],
           } as const,
           { address: c.token, abi: erc20Abi, functionName: "totalSupply" } as const,
         ]),
@@ -208,7 +213,7 @@ export abstract class Chain implements Pad {
       list.forEach((c, n) => out.push({
         pad: this.id, repoId: String(c.repoId), accountId: String(c.accountId), repo: c.repo, token: c.token,
         launchedAt: Number(c.launchedAt), name: String(meta[n * 2]), symbol: String(meta[n * 2 + 1]), fees: String(fees[n]),
-        cap: capEth(prices[n * 2]?.result, prices[n * 2 + 1]?.result),
+        cap: capEth(prices[n * 2]?.result, prices[n * 2 + 1]?.result, pools?.list[n]!.ethFirst ?? true),
       }));
       if (list.length < 100) break;
     }
@@ -233,7 +238,7 @@ export class ClankerChain extends Chain {
       return { manager, key: { hook, fee: 0, tickSpacing } };
     })().catch((e) => { this.shared = null; throw e; });
     const { manager, key } = await this.shared;
-    return { manager, keys: tokens.map(() => key) };
+    return { manager, list: tokens.map((t) => ethPool(t, key)) };
   }
 
   launch(i: LaunchOrder) {
@@ -267,6 +272,63 @@ export class ClankerChain extends Chain {
   }
 }
 
+/** 2% a trade. Buys start at 40% and fall to that within 30 seconds, against snipers; selling never costs more. */
+const BANKR_FEES = {
+  buy: { startPips: percentToPips("40"), steadyPips: percentToPips("2"), decaySecs: 30 },
+  sell: { startPips: percentToPips("2"), steadyPips: percentToPips("2"), decaySecs: 0 },
+};
+
+/** Coins on ClankRepo's own Bankr launchpad. Its limits, set by scripts/bankr-setup.ts, fix every coin's fees. */
+export class BankrChain extends Chain {
+  readonly id = "bankr";
+  private sdk;
+  private launchpadId: bigint;
+  constructor(urls: string, pad: Address, launchpadId: bigint, botKey: Hex, store: Store, fork = false) {
+    super(base, urls, pad, botKey, store);
+    this.launchpadId = launchpadId;
+    // the launchpad only takes launches this key has signed
+    this.sdk = createLaunchClient({
+      chain: "base", publicClient: this.client, fork, authorizer: padAuthorizer({ account: privateKeyToAccount(botKey), chain: "base", launchpadId }),
+    });
+  }
+
+  private factory = () => this.client.readContract({ address: this.pad, abi: padAbi, functionName: "factory" });
+
+  private known = new Map<Address, Pool>();
+  private manager: Address | null = null;
+  protected async pools(tokens: Address[]) {
+    const at = { address: await this.factory(), abi: bankrFactoryAbi } as const;
+    this.manager ??= await this.client.readContract({ ...at, functionName: "poolManager" });
+    const fresh = tokens.filter((t) => !this.known.has(t));
+    const got = await this.client.multicall({
+      allowFailure: false, contracts: fresh.map((t) => ({ ...at, functionName: "poolOf", args: [t] }) as const),
+    });
+    fresh.forEach((t, n) => {
+      const [id, key] = got[n]!;
+      this.known.set(t, { id, ethFirst: key.currency1.toLowerCase() === t.toLowerCase() });
+    });
+    return { manager: this.manager, list: tokens.map((t) => this.known.get(t)!) };
+  }
+
+  launch(i: LaunchOrder) {
+    return this.inTurn(async (): Promise<Address> => {
+      const repoId = BigInt(i.repoId);
+      const vault = await this.client.readContract({ address: this.pad, abi: bankrPadAbi, functionName: "vaultOf", args: [repoId] });
+      const plan = await this.sdk.plan({
+        name: i.name, symbol: i.symbol, metadataUri: i.contractURI, launcher: this.pad, launchpadId: this.launchpadId, feeRecipient: vault,
+        fees: BANKR_FEES,
+      });
+      // Launches are sponsored: only gas is ever paid
+      if (plan.value !== 0n) throw new Error("Bankr now charges for a launch");
+      const { request } = await this.client.simulateContract({
+        account: this.wallet.account, address: this.pad, abi: bankrPadAbi, functionName: "launch",
+        args: [{ repoId, accountId: BigInt(i.accountId), repo: i.repo, launchCall: this.sdk.buildLaunchTx(plan).data }],
+      });
+      return this.launched(await this.confirmed(await this.wallet.writeContract(request)));
+    });
+  }
+}
+
 /** Pons charges a flat fee per launch, which the bot pays. Above this, stop instead of spending quietly. */
 const MAX_PONS_FEE = parseEther("0.001");
 
@@ -294,7 +356,7 @@ export class PonsChain extends Chain {
       const l = got[n * 2 + 1] as { poolFee: number; tickSpacing: number };
       this.keys.set(t, { hook: got[n * 2] as Address, fee: l.poolFee, tickSpacing: l.tickSpacing });
     });
-    return { manager: this.manager, keys: tokens.map((t) => this.keys.get(t)!) };
+    return { manager: this.manager, list: tokens.map((t) => ethPool(t, this.keys.get(t)!)) };
   }
 
   launch(i: LaunchOrder) {

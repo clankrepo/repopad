@@ -186,7 +186,7 @@ function busy(button, label, job) {
   };
 }
 function payoutForm(p, pad) {
-  const { network } = cfg.pads[pad], solana = pad === "stonkfun", id = `address-${pad}`;
+  const { network, instant } = cfg.pads[pad], solana = pad === "stonkfun", id = `address-${pad}`;
   const input = el("input", { id, placeholder: solana ? "Solana address" : "0x…", autocomplete: "off", spellcheck: "false", required: true });
   const button = el("button", { type: "submit" }, "Save address");
   const form = el("form", {},
@@ -195,6 +195,7 @@ function payoutForm(p, pad) {
     el("p", { class: "soft" }, p.current
       ? "A new address starts working after 3 days. Until then, fees keep going to your current one."
       : solana ? "Use a Solana wallet you control, not an exchange deposit address. When you collect, the SOL arrives within a minute or so. Changing this wallet later takes 3 days."
+      : instant ? `Use a wallet you control on ${network}. It works at once. Changing it later takes 3 days.`
       : `Use a wallet you control on ${network}. It starts working after 1 day, which protects you if someone gets into your GitHub account.`));
   form.addEventListener("submit", busy(button, "Saving…", () => api("/api/payout", { pad, address: input.value.trim() })));
   return form;

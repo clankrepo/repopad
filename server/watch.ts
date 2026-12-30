@@ -1,5 +1,5 @@
 // npm run watch: Telegram alerts. Needs PAD_ADDRESS, START_BLOCK, BASE_RPC_URL, TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID.
-// For Pons as well: PONS_PAD_ADDRESS, PONS_START_BLOCK, PONS_RPC_URL.
+// For Bankr as well: BANKR_PAD_ADDRESS, BANKR_START_BLOCK. For Pons as well: PONS_PAD_ADDRESS, PONS_START_BLOCK, PONS_RPC_URL.
 import { createPublicClient, isAddress } from "viem";
 import { base, robinhood } from "viem/chains";
 import { rpc } from "./rpc.ts";
@@ -24,6 +24,13 @@ const watchers = [new Watcher({
   pad: address("PAD_ADDRESS"), startBlock: BigInt(need("START_BLOCK")), send: telegram.send,
   stateFile, log,
 })];
+if (process.env.BANKR_PAD_ADDRESS?.trim()) {
+  watchers.push(new Watcher({
+    client: createPublicClient({ chain: base, transport: rpc(need("BASE_RPC_URL"), 20_000) }),
+    pad: address("BANKR_PAD_ADDRESS"), on: "bankr", startBlock: BigInt(need("BANKR_START_BLOCK")), send: telegram.send,
+    stateFile: `${stateFile}.bankr`, log,
+  }));
+}
 if (process.env.PONS_PAD_ADDRESS?.trim()) {
   watchers.push(new Watcher({
     client: createPublicClient({ chain: robinhood, transport: rpc(need("PONS_RPC_URL"), 20_000) }),

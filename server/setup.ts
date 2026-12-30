@@ -2,7 +2,7 @@
 import { Keypair, PublicKey } from "@solana/web3.js";
 import { isAddress, isHex } from "viem";
 import { Bot } from "./bot.ts";
-import { ClankerChain, PonsChain, type Pad } from "./chain.ts";
+import { BankrChain, ClankerChain, PonsChain, type Pad } from "./chain.ts";
 import { Feed } from "./feed.ts";
 import { GitHub } from "./github.ts";
 import { Launchpads } from "./launchpads.ts";
@@ -38,6 +38,14 @@ export function setup(env: NodeJS.ProcessEnv, serverless: boolean) {
   const ponsPad = env.PONS_PAD_ADDRESS?.trim() || null;
   if (ponsPad !== null && !isAddress(ponsPad)) throw new Error("PONS_PAD_ADDRESS isn't an address");
   const pads: Pad[] = [new ClankerChain(need("BASE_RPC_URL"), pad, key, store)];
+  // Bankr is switched on by its contract address too. It shares Base and the bot's wallet with Clanker.
+  const bankrPad = env.BANKR_PAD_ADDRESS?.trim() || null;
+  if (bankrPad !== null) {
+    if (!isAddress(bankrPad)) throw new Error("BANKR_PAD_ADDRESS isn't an address");
+    const id = need("BANKR_LAUNCHPAD_ID");
+    if (!/^[1-9]\d{0,18}$/.test(id)) throw new Error("BANKR_LAUNCHPAD_ID isn't a launchpad number");
+    pads.push(new BankrChain(need("BASE_RPC_URL"), bankrPad, BigInt(id), key, store, env.BANKR_FORK === "1"));
+  }
   if (ponsPad !== null) pads.push(new PonsChain(need("PONS_RPC_URL"), ponsPad, key, store));
   // StonkFun is switched on by the bot's Solana key. A limit of 0 pauses launches and still lets owners collect.
   if (env.SOLANA_BOT_KEY?.trim()) {

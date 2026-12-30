@@ -1,10 +1,11 @@
 # ClankRepo
 
-A repo owner posts one GitHub comment, and the bot launches the repo's coin on Clanker v5 (Base), Pons
+A repo owner posts one GitHub comment, and the bot launches the repo's coin on Clanker v5 or Bankr (Base), Pons
 (Robinhood Chain) or StonkFun (Solana):
 
     @ClankRepo launch FASTDB
     @ClankRepo launch PXLINT Pixel Lint
+    @ClankRepo launch PXLINT Pixel Lint on bankr
     @ClankRepo launch PXLINT Pixel Lint on pons
     @ClankRepo launch PXLINT Pixel Lint on stonkfun
 
@@ -12,7 +13,8 @@ No wallet is needed to launch. Fees wait on-chain under the owner's GitHub accou
 
 **Status:** live on Base at https://www.clankrepo.xyz since 2026-12-28. Pons went
 live on 2026-12-30. StonkFun went live on 2026-12-30
-with a test coin; no fees have been collected through it yet. Not independently audited.
+with a test coin, and its first fees were collected the same day. Bankr is built and tested on a fork of Base, but not deployed
+yet. Not independently audited.
 
 ## Run it
 
@@ -56,6 +58,7 @@ Coins still launch only on local forks, the bot acts in one repo, and its replie
   its page always links to the repo. If one can't be read, the bot says so and launches nothing.
 - The day's launches are shared: all launchpads together get no more than the highest single daily limit.
 - 2% trade fee on Clanker and Pons. On Clanker, after its cut: 70% repo owner, 20% holders with at least 0.1% of supply, 10% treasury. On Pons, after its cut (0.3% of each trade): 90% repo owner, 10% treasury. Pons has no way to split a share off to holders.
+- On Bankr a trade costs 2%. Bankr keeps 30% of that, and the rest goes 90% to the repo owner, 10% to the treasury. Buys start at 40% and fall to 2% in 30 seconds, and no wallet can hold more than 2% of the supply for the first 24 hours.
 - On StonkFun a trade costs 1.25%, and StonkFun passes 0.5% of the trade on to the coin's creator: 90% repo owner, 10% treasury.
 - Each network has its own payout address, because a smart wallet on one may not exist on the other.
 - Fees belong to the account that owned the repo at launch, even if the repo is transferred later.
@@ -68,6 +71,7 @@ Coins still launch only on local forks, the bot acts in one repo, and its replie
 | Pad owner (admin) | Replace the bot, set the daily limit, cancel an address that is still waiting. **By making itself the bot, it could also claim fees for an account that has no wallet yet, after 1 day, or start a 3-day change on one that does** | Skip those delays, change the treasury, or change a coin |
 | Current payout wallet | Cancel a waiting address, or hand over to another wallet at once | |
 | Pons's owner (2 of 3 signers) | **Redirect any Pons coin's future and unswept creator fees to another wallet**, from 1 hour after launch. Its operator decides when fees are paid out | Take fees already credited to a coin's vault |
+| Bankr | Pause new launches, and change its cut for later coins | Change a launched coin's fees or who receives them |
 | StonkFun | **Decides whether and when creator fees are paid.** It collects them and sends them on; no contract makes it | Take SOL that has reached a coin's vault |
 | Clanker's owner | Withdraw from its own holder-reward contracts | Reach the 70% held for the repo owner through those contracts |
 
@@ -77,6 +81,17 @@ fees if nobody cancels its address during the delay, so `PayoutRequested` events
 So whoever holds the admin key is trusted too. Before real money, put it behind a multisig or hardware wallet.
 
 Launches are limited to 3 a day per GitHub account by the bot, and to a daily total by the contract.
+
+## Bankr, on Base
+
+ClankRepo runs its own launchpad on [Bankr's contracts](https://docs.bankr.bot/token-launching/launch-sdk/overview).
+
+- `BankrRepoPad` launches every coin and holds its creator fees in a vault per repo, like the other two contracts. The bot builds
+  the launch with Bankr's SDK, and the contract then checks on Bankr's ledger that the vault is the coin's only creator, or undoes it.
+- Bankr pays ClankRepo's 10% straight to the treasury's balance on its ledger, where anyone can trigger the payout.
+- **An account's first payout address works at once**, so a stolen bot key could take the fees of accounts that haven't set one. The
+  admin can add a wait of up to 7 days with `setFirstPayoutDelay`. Replacing an address always takes 3 days.
+- The launchpad only takes launches signed by the bot. Its operator, the admin, can change the terms of later coins only.
 
 ## StonkFun, on Solana
 
@@ -104,7 +119,7 @@ different machine from the bot, so that breaking into one doesn't silence the ot
 2. Open your new bot, press Start, then run `npm run telegram-setup` and add the `TELEGRAM_CHAT_ID` it prints.
 3. Run `npm run telegram-setup` again to get a test message.
 4. Set `PAD_ADDRESS`, `START_BLOCK` (the deployment block) and `BASE_RPC_URL`, then run `npm run watch`. For Pons too, also set `PONS_PAD_ADDRESS`,
-   `PONS_START_BLOCK` and `PONS_RPC_URL`.
+   `PONS_START_BLOCK` and `PONS_RPC_URL`. For Bankr too, `BANKR_PAD_ADDRESS` and `BANKR_START_BLOCK`.
 
 ## Hosting
 
@@ -114,6 +129,7 @@ The bot and the site run either as one long-running server (`npm start`) or on V
 |---|---|
 | `SITE_URL` | Public address: `https://www.clankrepo.xyz`. It must match exactly, or sign-in and collecting are refused |
 | `PAD_ADDRESS`, `BASE_RPC_URL` | The deployed contract, and one or more Base RPCs separated by commas: if one fails, the next is used |
+| `BANKR_PAD_ADDRESS`, `BANKR_LAUNCHPAD_ID` | Optional: the Bankr contract, and the number `scripts/bankr-setup.ts` printed. Setting the address switches Bankr on. It uses `BASE_RPC_URL` and the same bot wallet as Clanker. A launch uses about 7.9 million gas |
 | `PONS_PAD_ADDRESS`, `PONS_RPC_URL` | Optional: the Pons contract, and one or more Robinhood Chain RPCs. Setting the address switches Pons on |
 | `SOLANA_BOT_KEY` | Optional: the bot's Solana key file, as its list of 64 numbers. Setting it switches StonkFun on. Each launch costs about 0.006 SOL, and the bot refuses above 0.02. Don't change it without moving the vaults to the new key |
 | `SOLANA_ADMIN`, `SOLANA_TREASURY`, `SOLANA_RPC_URL` | Needed with it: the admin's and treasury's Solana addresses, and one or more Solana RPCs |
@@ -152,3 +168,10 @@ the Base contract, because the same wallet deployed both as its first transactio
     PAD_OWNER=… PAD_BOT=… PAD_TREASURY=… DAILY_LIMIT=2 forge script script/DeployPons.s.sol --rpc-url https://rpc.mainnet.chain.robinhood.com
 
 ClankRepo's 10% on Pons is collected in two steps that anyone can run: `collect(repoId)`, then `payTreasury()`.
+
+### Deploying Bankr
+
+    cd contracts
+    PAD_OWNER=… PAD_BOT=… DAILY_LIMIT=1000 FIRST_PAYOUT_DELAY=0 forge script script/DeployBankr.s.sol --rpc-url https://mainnet.base.org
+    cd ..
+    PAD_KEY=… TREASURY=… PAD_BOT=… BASE_RPC_URL=… node scripts/bankr-setup.ts   # spends Bankr's 0.01 ETH bond

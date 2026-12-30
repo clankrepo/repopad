@@ -38,7 +38,7 @@ before(async () => {
   await new Promise<void>((r) => solana.listen(0, "127.0.0.1", r));
   site = `http://localhost:${(server.address() as { port: number }).port}`;
   Object.assign(process.env, {
-    PAD_ADDRESS: s.pad, PONS_PAD_ADDRESS: s.ponsPad, PONS_RPC_URL: s.ponsRpc, BOT_PRIVATE_KEY: s.botKey, BASE_RPC_URL: s.rpc, SITE_URL: site, SESSION_SECRET: "s".repeat(40),
+    PAD_ADDRESS: s.pad, BANKR_PAD_ADDRESS: s.bankrPad, BANKR_LAUNCHPAD_ID: String(s.launchpadId), BANKR_FORK: "1", PONS_PAD_ADDRESS: s.ponsPad, PONS_RPC_URL: s.ponsRpc, BOT_PRIVATE_KEY: s.botKey, BASE_RPC_URL: s.rpc, SITE_URL: site, SESSION_SECRET: "s".repeat(40),
     BOT_HANDLE: s.gh.bot.login, GITHUB_BOT_TOKEN: "bot-token", GITHUB_CLIENT_ID: "demo", GITHUB_CLIENT_SECRET: "demo-secret",
     GITHUB_API: s.gh.url, GITHUB_WEB: s.gh.url, AVATARS: s.gh.url, CRON_SECRET: CRON,
     SOLANA_BOT_KEY: JSON.stringify([...Keypair.generate().secretKey]), SOLANA_ADMIN: Keypair.generate().publicKey.toBase58(),
@@ -56,20 +56,20 @@ const cron = async (auth?: string) => {
 test("cron is private, never overlaps, and the site works across machines", { timeout: 120_000 }, async () => {
   for (const bad of [undefined, "Bearer ", "Bearer undefined", `Bearer ${CRON}x`]) assert.equal((await cron(bad)).status, 401);
 
-  for (const [name, id, on] of [["fastdb", 73, ""], ["tinyqueue", 74, " on pons"]] as const) {
+  for (const [name, id, on] of [["fastdb", 73, ""], ["tinyqueue", 74, " on pons"], ["biglens", 75, " on bankr"]] as const) {
     s.gh.addRepo(ada, name, id);
     s.gh.say(`demo-ada/${name}`, 1, ada, `@${s.gh.bot.login} launch ${name.slice(0, 6)}${on}`);
   }
   const runs = await Promise.all([cron(`Bearer ${CRON}`), cron(`Bearer ${CRON}`)]);
   assert.deepEqual(runs.map((r) => r.status), [200, 200]);
   assert.deepEqual(runs.map((r) => r.body.ran).sort(), [false, true], "only one of two simultaneous runs works");
-  for (const n of ["fastdb", "tinyqueue"]) assert.equal(s.gh.replies(`demo-ada/${n}`).length, 1);
+  for (const n of ["fastdb", "tinyqueue", "biglens"]) assert.equal(s.gh.replies(`demo-ada/${n}`).length, 1);
   assert.equal((await cron(`Bearer ${CRON}`)).body.ran, true, "the lock was released");
 
-  assert.deepEqual(Object.keys(((await (await fetch(`${site}/api/config`)).json()) as any).pads), ["clanker", "pons", "stonkfun"]);
+  assert.deepEqual(Object.keys(((await (await fetch(`${site}/api/config`)).json()) as any).pads), ["clanker", "bankr", "pons", "stonkfun"]);
   const r = await fetch(`${site}/api/coins`);
   assert.match(r.headers.get("cache-control")!, /s-maxage=10/);
-  assert.equal(((await r.json()) as any[]).length, 2);
+  assert.equal(((await r.json()) as any[]).length, 3);
   assert.match(await (await fetch(site)).text(), /ClankRepo/);
 
   // sign-in starts on one machine and finishes on the other
