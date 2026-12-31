@@ -1,11 +1,13 @@
 // The launchpads a coin can be launched on, and everything about them that isn't a setting.
-export type PadId = "clanker" | "bankr" | "pons" | "stonkfun" | "pumpfun";
+export type PadId = "clanker" | "bankr" | "pons" | "stonkfun" | "pumpfun" | "clankrepo";
 export type PadInfo = {
   name: string; network: string; explorer: string;
   /** DexScreener's name for the network. */
   dex: string;
   /** A coin's trading page is this plus its address. */
   trade: string;
+  /** The site that page is on, if it isn't the launchpad's own. */
+  tradeOn?: string;
   coin: "ETH" | "SOL"; decimals: number;
   /** The smallest amount an owner can collect. */
   min?: number;
@@ -18,6 +20,8 @@ export const PADS: Record<PadId, PadInfo> = {
   pons: { name: "Pons", network: "Robinhood Chain", explorer: "https://robinhoodchain.blockscout.com", dex: "robinhood", trade: "https://ponsfamily.com/launchpad/", coin: "ETH", decimals: 18 },
   stonkfun: { name: "StonkFun", network: "Solana", explorer: "https://solscan.io", dex: "solana", trade: "https://stonkfun.xyz/token/", coin: "SOL", decimals: 9, min: 10_000_000, instant: true },
   pumpfun: { name: "pump.fun", network: "Solana", explorer: "https://solscan.io", dex: "solana", trade: "https://pump.fun/coin/", coin: "SOL", decimals: 9, min: 10_000_000, instant: true },
+  // our own, on Meteora's curve
+  clankrepo: { name: "ClankRepo", network: "Solana", explorer: "https://solscan.io", dex: "solana", trade: "https://jup.ag/tokens/", tradeOn: "Jupiter", coin: "SOL", decimals: 9, min: 10_000_000, instant: true },
 };
 /** What an owner pastes into a README. */
 export const badge = (site: string, repoId: string | number, pad: PadId, symbol: string) => `[![$${symbol} on ClankRepo](${site}/badge/${repoId}/${pad}.svg)](${site}/#/coin/${repoId}/${pad})`;

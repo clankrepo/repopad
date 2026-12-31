@@ -99,7 +99,7 @@ const orders = {
 };
 const tradeLink = (c, label = "Trade") => cfg.preview
   ? el("span", { class: "button go", "aria-disabled": "true" }, label)
-  : el("a", { class: "button go", href: padOf(c).trade + c.token, target: "_blank", rel: "noopener", "aria-label": `Trade ${c.symbol} on ${padOf(c).name}` }, label);
+  : el("a", { class: "button go", href: padOf(c).trade + c.token, target: "_blank", rel: "noopener", "aria-label": `Trade ${c.symbol} on ${padOf(c).tradeOn ?? padOf(c).name}` }, label);
 
 function feedRow(c) {
   const d = change(c);
@@ -224,7 +224,7 @@ function drawCoin() {
       f?.weeks && fact("Commits in 4 weeks", String(month(c))), f?.pushedAt && fact("Last push", ago(Date.parse(f.pushedAt))),
       f?.stars != null && fact("Stars", short.format(f.stars)), !cfg.preview && fact(c.uncollected && c.uncollected !== c.fees ? "Uncollected fees" : "Owner's uncollected fees", units(c.uncollected ?? c.fees, padOf(c))),
       more?.earned && fact("Fees earned so far", units(more.earned, padOf(c)))),
-    el("div", { class: "actions" }, tradeLink(c, cfg.preview ? "Trading opens soon" : `Trade on ${padOf(c).name}`),
+    el("div", { class: "actions" }, tradeLink(c, cfg.preview ? "Trading opens soon" : `Trade on ${padOf(c).tradeOn ?? padOf(c).name}`),
       !cfg.preview && !f?.gone && el("a", { class: "button quiet-button", href: `https://github.com/${repoOf(c)}`, target: "_blank", rel: "noopener" }, "See the repo"),
       ...[["website", "Website"], ["x", "X"], ["telegram", "Telegram"]].map(([k, label]) => /^https:\/\//.test(c.own?.[k] ?? "") && el("a", { class: "button quiet-button", href: c.own[k], target: "_blank", rel: "noopener noreferrer nofollow ugc" }, label)),
       !cfg.preview && copier("Copy address", c.token),
@@ -304,7 +304,7 @@ function collectPanels({ pad, payout: p, coins: list }, me) {
   return [
     el("div", { class: "panel" }, rows, pad === "pons" && el("p", { class: "soft" }, "Pons pays fees out in batches, so new trades can take a while to show up here."),
       pad === "stonkfun" && el("p", { class: "soft" }, `StonkFun pays fees out on its own schedule, so new trades can take a while to show up here. You can collect from ${units(at.min, at)}.`),
-      pad === "pumpfun" && el("p", { class: "soft" }, `You can collect from ${units(at.min, at)}.`)),
+      (pad === "pumpfun" || pad === "clankrepo") && el("p", { class: "soft" }, `You can collect from ${units(at.min, at)}.`)),
     el("div", { class: "panel" },
       p.current && el("p", {}, "Fees go to ", el("span", { class: "mono" }, p.current)),
       p.pending && el("p", {}, el("span", { class: "mono" }, p.pending), ` starts working on ${date(p.readyAt)}.`),

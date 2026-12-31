@@ -42,7 +42,7 @@ before(async () => {
     BOT_HANDLE: s.gh.bot.login, GITHUB_BOT_TOKEN: "bot-token", GITHUB_CLIENT_ID: "demo", GITHUB_CLIENT_SECRET: "demo-secret",
     GITHUB_API: s.gh.url, GITHUB_WEB: s.gh.url, AVATARS: s.gh.url, CRON_SECRET: CRON,
     SOLANA_BOT_KEY: JSON.stringify([...Keypair.generate().secretKey]), SOLANA_ADMIN: Keypair.generate().publicKey.toBase58(),
-    SOLANA_TREASURY: Keypair.generate().publicKey.toBase58(), SOLANA_RPC_URL: `http://127.0.0.1:${(solana.address() as { port: number }).port}`,
+    SOLANA_TREASURY: Keypair.generate().publicKey.toBase58(), LAUNCHPAD_CONFIG: Keypair.generate().publicKey.toBase58(), SOLANA_RPC_URL: `http://127.0.0.1:${(solana.address() as { port: number }).port}`,
     KV_REST_API_URL: redis.url, KV_REST_API_TOKEN: "redis-token",
   });
 }, { timeout: 90_000 });
@@ -66,7 +66,7 @@ test("cron is private, never overlaps, and the site works across machines", { ti
   for (const n of ["fastdb", "tinyqueue", "biglens"]) assert.equal(s.gh.replies(`demo-ada/${n}`).length, 1);
   assert.equal((await cron(`Bearer ${CRON}`)).body.ran, true, "the lock was released");
 
-  assert.deepEqual(Object.keys(((await (await fetch(`${site}/api/config`)).json()) as any).pads), ["clanker", "bankr", "pons", "stonkfun", "pumpfun"]);
+  assert.deepEqual(Object.keys(((await (await fetch(`${site}/api/config`)).json()) as any).pads), ["clanker", "bankr", "pons", "stonkfun", "pumpfun", "clankrepo"]);
   const r = await fetch(`${site}/api/coins`);
   assert.match(r.headers.get("cache-control")!, /s-maxage=10/);
   assert.equal(((await r.json()) as any[]).length, 3);

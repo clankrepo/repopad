@@ -3,7 +3,7 @@
 // checks them against that library's output.
 import { PublicKey, SystemProgram, TransactionInstruction, type AccountInfo } from "@solana/web3.js";
 import type { LaunchOrder } from "./chain.ts";
-import { SolanaPad, type Earned } from "./solana.ts";
+import { SolanaPad, type At, type Earned } from "./solana.ts";
 
 const key = (s: string) => new PublicKey(s);
 export const PUMP = key("6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P");
@@ -97,10 +97,10 @@ export class PumpPad extends SolanaPad {
   readonly id = "pumpfun";
   protected readonly label = "clankrepo pumpfun";
 
-  protected opening = async (i: LaunchOrder, w: { payer: PublicKey; vault: PublicKey; mint: PublicKey }) =>
-    create({ payer: w.payer, creator: w.vault, mint: w.mint, name: i.name, symbol: i.symbol, uri: i.contractURI });
+  protected opening = async (i: LaunchOrder, w: At) =>
+    [create({ payer: w.payer, creator: w.vault, mint: w.mint, name: i.name, symbol: i.symbol, uri: i.contractURI })];
   protected watched = (mint: PublicKey, vault: PublicKey) => watch(mint, vault);
-  protected earned = (accounts: (AccountInfo<Buffer> | null)[], w: { payer: PublicKey; vault: PublicKey; mint: PublicKey }): Earned => {
+  protected earned = (accounts: (AccountInfo<Buffer> | null)[], w: At): Earned => {
     const { ours, poolOurs, owed, cap } = read(accounts, w.vault);
     return {
       cap, owed,

@@ -313,7 +313,7 @@ export class Bot {
       for (const x of mine) back += BigInt((await x.fund.cancel(repoId, issue)) ?? 0);
       return void (await say(back ? `The bounty is cancelled. ${sol(back)} is back in your fees.` : "There's no bounty on this issue."));
     }
-    if (mine.length > 1) return void (await say(`This repo has coins on ${mine.map((x) => PADS[x.id].name).join(" and ")}. Say which one pays: \`@${this.o.handle} bounty ${Number(cmd.amount) / 1e9} SOL on ${mine[0]!.id === "pumpfun" ? "pump" : "stonkfun"}\``));
+    if (mine.length > 1) return void (await say(`This repo has coins on ${mine.map((x) => PADS[x.id].name).join(" and ")}. Say which one pays: \`@${this.o.handle} bounty ${Number(cmd.amount) / 1e9} SOL on ${mine[0]!.id === "pumpfun" ? "pump" : mine[0]!.id}\``));
     const [{ id, fund }] = mine as [(typeof mine)[0]], min = BigInt(PADS[id].min!);
     if (cmd.amount < min) return void (await say(`A bounty needs to be at least ${sol(min)}.`));
     const at = await this.gh.issue(repo, issue);

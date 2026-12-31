@@ -1,4 +1,4 @@
-// A pretend Solana holding copies of the real programs StonkFun and pump.fun launches use, so launches and withdrawals run for real,
+// A pretend Solana holding copies of the real programs our Solana launches use, so launches and withdrawals run for real,
 // including the day's wait. LiteSVM, which does this, has no Windows build: `available` says whether it can run here.
 import { Connection, PublicKey, VersionedTransaction, type AccountInfo } from "@solana/web3.js";
 import type { LiteSVM as Svm } from "litesvm";
@@ -6,12 +6,15 @@ import type { LiteSVM as Svm } from "litesvm";
 const REAL = process.env.SOLANA_RPC_URL ?? "https://api.mainnet-beta.solana.com";
 export const lite = await import("litesvm").catch(() => null);
 export const available = lite !== null;
-const PROGRAMS = ["SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf", "LanMV9sAd7wArD4vJFi2qDdfnVhFxYSUg6eADduJ3uj", "6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P", "MAyhSmzXzV1pTf7LsNkrNwkWKTo4ougAJ1PPg47MD4e"];
+const PROGRAMS = ["SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf", "LanMV9sAd7wArD4vJFi2qDdfnVhFxYSUg6eADduJ3uj", "6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P", "MAyhSmzXzV1pTf7LsNkrNwkWKTo4ougAJ1PPg47MD4e",
+  "dbcij3LWUppWqq96dh6gJWwBifmcGfLSB5D4DuSMaqN", "cpamdpZCGKUy5JxQXB4dcpGPiikHawvSWAd6mEn1sGG"];
 const COPIED = [
   "So11111111111111111111111111111111111111112", "6s1xP3hpbAfFoNtUNF8mfHsjr2Bd97JxFJRWLbL6aHuX", "4E876qZTE9FJMrBzgVtBrSrzz2TLivB5Y5QXPjB4gZL7",
   "GvAsQKFETH8YwRWxAYLFUy6L83frgHRsnw1FwC1asmJJ", "9emka7JGUqvjzXvd95KQTPBEdBU6Ds43f238jXhBvUmN",
   // pump.fun's settings, and those of the Mayhem program its launches pass through
   "4wTV1YmiEkRvAtNtsSGPtUrqRYQMe5SKy2uB4Jjaxnjf", "13ec7XdrjF3h3YcqBTFDSReRcUFwbCnJaAQspM4j6DDJ", "BwWK17cbHxwWBKZkUYvzxLcNQ1YVyaFezduWbtm2de6s",
+  // what Meteora moves our own launchpad's sold-out coins with
+  "A8gMrEPJkacWkcb3DGwtJwTe16HktSEfvwtuDh2MCtck",
 ];
 
 export async function solanaFork(squadsConfig: PublicKey) {
@@ -52,12 +55,20 @@ export async function solanaFork(squadsConfig: PublicKey) {
   const connection = {
     getAccountInfo: async (k: PublicKey) => get(k),
     getMultipleAccountsInfo: async (ks: PublicKey[]) => ks.map(get),
+    /** Only knows accounts that some transaction has named. */
+    getTokenAccountsByOwner: async (owner: PublicKey, { programId }: { programId: PublicKey }) => ({
+      value: [...new Set(sent.flatMap((x) => x.tx.message.staticAccountKeys.map(String)))].map((pubkey) => ({ pubkey: new PublicKey(pubkey), account: get(new PublicKey(pubkey))! }))
+        .filter(({ account: a }) => a?.owner.equals(programId) && a.data.length >= 165 && a.data.subarray(32, 64).equals(owner.toBuffer())),
+    }),
     getBalance: async (k: PublicKey) => get(k)?.lamports ?? 0,
     getLatestBlockhash: async () => ({ blockhash: svm.latestBlockhash(), lastValidBlockHeight: 1e9 }),
     getBlockHeight: async () => 1,
     simulateTransaction: async (tx: VersionedTransaction, o: any) => {
+      svm.withSigverify(o?.sigVerify !== false);
       const r = svm.simulateTransaction(pack(tx)) as any;
+      svm.withSigverify(true);
       if (failed(r)) return { value: { err: String(r.err()), logs: r.meta().logs() } };
+      if (!o?.accounts) return { value: { err: null, logs: r.meta().logs() } };
       const after = r.postAccounts().find((a: any) => a.address === o.accounts.addresses[0]);
       return { value: { err: null, logs: r.meta().logs(), accounts: [{ lamports: Number(after.lamports) }] } };
     },

@@ -1,5 +1,5 @@
 // node scripts/solana-admin.ts                    lists Solana withdrawals that are on their way
-// node scripts/solana-admin.ts cancel <repo id> <stonkfun or pumpfun>   stops one. Needs SOLANA_ADMIN_KEY_FILE, a Solana key file, and SOLANA_RPC_URL
+// node scripts/solana-admin.ts cancel <repo id> <stonkfun, pumpfun or clankrepo>   stops one. Needs SOLANA_ADMIN_KEY_FILE, a Solana key file, and SOLANA_RPC_URL
 import { readFileSync } from "node:fs";
 import { Keypair, PublicKey, Transaction } from "@solana/web3.js";
 import * as squads from "@sqds/multisig";

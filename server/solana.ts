@@ -26,7 +26,9 @@ const LOST = 7 * DAY;
 const MEMO = new PublicKey("MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr");
 const { Permission, Permissions } = squads.types;
 
-type Row = { accountId: string; repo: string; name: string; symbol: string; at: number; mint: string; multisig: string; description?: string };
+type Row = { accountId: string; repo: string; name: string; symbol: string; at: number; mint: string; multisig: string; description?: string } & Notes;
+/** What our own launchpad also writes down: the settings a coin started with, and what holds its locked trading money once it has moved. */
+export type Notes = { config?: string; position?: string };
 type Wallet = { current: string | null; pending: string | null; readyAt: number };
 type Live = { repoId: string; row: Row; multisig: PublicKey; vault: PublicKey; nextIndex: bigint; timeLock: number; book: Book;
   /** What the vault could pay out now, beyond the SOL it always keeps. */
@@ -39,7 +41,12 @@ export type Earned = {
   cap: number;
   /** Fees the launchpad still holds that can be brought into the vault at any time, and how. */
   owed: bigint; bring: () => TransactionInstruction[];
+  /** The part of bringing them that only the vault may do. Runs after `bring`. */
+  sign?: () => TransactionInstruction[];
+  /** Looks up what a coin's notes still miss. */
+  missing?: () => Promise<Notes | null>;
 };
+export type At = { payer: PublicKey; vault: PublicKey; mint: PublicKey; notes: Notes };
 export type SolanaOptions = { admin: PublicKey; treasury: PublicKey; dailyLimit: number; wait?: number };
 
 const now = () => Math.floor(Date.now() / 1000);
@@ -69,13 +76,15 @@ export abstract class SolanaPad implements Pad {
   abstract readonly id: PadId;
   /** Goes into the seed of each coin's keys. It must never change. */
   protected abstract readonly label: string;
-  /** The instruction that starts a coin. Runs before anything is recorded or sent. */
-  protected abstract opening(i: LaunchOrder, at: { payer: PublicKey; vault: PublicKey; mint: PublicKey }): Promise<TransactionInstruction>;
+  /** The instructions that start a coin. Runs before anything is recorded or sent. */
+  protected abstract opening(i: LaunchOrder, at: At): Promise<TransactionInstruction[]>;
+  /** What to write down about a new coin. */
+  protected notes(): Notes { return {}; }
   /** The launchpad's accounts to read for a coin, and what they say. */
-  protected abstract watched(mint: PublicKey, vault: PublicKey): PublicKey[];
-  protected abstract earned(accounts: (AccountInfo<Buffer> | null)[], at: { payer: PublicKey; vault: PublicKey; mint: PublicKey }): Earned;
+  protected abstract watched(mint: PublicKey, vault: PublicKey, notes: Notes): PublicKey[];
+  protected abstract earned(accounts: (AccountInfo<Buffer> | null)[], at: At): Earned;
 
-  private rpc: Connection;
+  protected rpc: Connection;
   private bot: Keypair;
   private o: Required<SolanaOptions>;
   private store: Store;
@@ -155,7 +164,7 @@ export abstract class SolanaPad implements Pad {
       const vault = squads.getVaultPda({ multisigPda, index: 0 })[0];
       // read together with the balance: a withdrawal must never look sent in one and unsent in the other
       const proposal = squads.getProposalPda({ multisigPda, transactionIndex: BigInt(book.paying?.index ?? 0) })[0];
-      return { repoId, row, book, mint, multisigPda, vault, payer: this.bot.publicKey, keys: [mint, vault, multisigPda, proposal, ...this.watched(mint, vault)] };
+      return { repoId, row, book, mint, multisigPda, vault, notes: row, payer: this.bot.publicKey, keys: [mint, vault, multisigPda, proposal, ...this.watched(mint, vault, row)] };
     });
     const got = await this.accounts(at.flatMap((a) => a.keys), only && at[0] ? at[0].book.slot : undefined);
     let from = 0;
@@ -187,11 +196,25 @@ export abstract class SolanaPad implements Pad {
       }
     }
   }
+  /** Brings what the launchpad holds into the vault. If this stops halfway, the fees are still where they were. */
+  private async gather(c: Live): Promise<number> {
+    const signed = c.sign?.() ?? [];
+    if (!signed.length) return this.send(c.bring(), [], 400_000);
+    if (c.timeLock) throw new Error("this vault has a wait, so it can't fetch its fees");
+    // tried out first, because each withdrawal that is started but can't finish costs a deposit
+    const { value } = await this.rpc.simulateTransaction(new VersionedTransaction(new TransactionMessage({
+      payerKey: this.bot.publicKey, recentBlockhash: (await this.rpc.getLatestBlockhash()).blockhash, instructions: [...c.bring(), ...signed],
+    }).compileToV0Message()), { sigVerify: false });
+    if (value.err) throw new Error(`fetching fees would fail: ${JSON.stringify(value.err)} ${value.logs?.slice(-3).join(" | ") ?? ""}`);
+    await this.propose(c, signed, c.bring());
+    return this.finish(c.multisig, c.nextIndex);
+  }
   /** One coin with all its fees brought into the vault and written in its book. The caller saves the book. */
   private async counted(repoId: string): Promise<Live> {
     let c = await this.one(repoId);
-    if (c.owed) {
-      await this.save(repoId, { ...c.book, slot: await this.send(c.bring(), [], 400_000) || c.book.slot });
+    // twice, because a coin that has moved can have fees in both places, and one transaction can't hold both
+    for (let n = 0; n < 2 && c.owed; n++) {
+      await this.save(repoId, { ...c.book, slot: await this.gather(c) || c.book.slot });
       c = await this.one(repoId);
     }
     absorb(c.book, c.row.accountId, c.inVault);
@@ -246,11 +269,11 @@ export abstract class SolanaPad implements Pad {
       const mint = this.derive("mint", i.repoId), createKey = this.derive("vault", i.repoId);
       const [multisigPda] = squads.getMultisigPda({ createKey: createKey.publicKey });
       const [vault] = squads.getVaultPda({ multisigPda, index: 0 });
-      const opening = await this.opening(i, { payer: this.bot.publicKey, vault, mint: mint.publicKey });
+      const notes = this.notes(), opening = await this.opening(i, { payer: this.bot.publicKey, vault, mint: mint.publicKey, notes });
 
       // written first, so a coin can never exist without its owner on record
       const rows = await this.rows();
-      rows[i.repoId] = { accountId: String(i.accountId), repo: i.repo, name: i.name, symbol: i.symbol, at: now(), mint: mint.publicKey.toBase58(), multisig: multisigPda.toBase58(), description: i.description };
+      rows[i.repoId] = { accountId: String(i.accountId), repo: i.repo, name: i.name, symbol: i.symbol, at: now(), mint: mint.publicKey.toBase58(), multisig: multisigPda.toBase58(), description: i.description, ...notes };
       await this.store.write(`${this.id}:coins`, JSON.stringify(rows));
 
       const bot = this.bot.publicKey;
@@ -266,7 +289,7 @@ export abstract class SolanaPad implements Pad {
         ], [createKey], 200_000, MAX_LAUNCH_COST);
       }
       await this.send([
-        opening,
+        ...opening,
         new TransactionInstruction({ programId: MEMO, keys: [], data: Buffer.from(`clankrepo repo=${i.repoId} owner=${i.accountId}`) }),
       ], [mint], 600_000, MAX_LAUNCH_COST);
       return mint.publicKey.toBase58();
@@ -296,13 +319,26 @@ export abstract class SolanaPad implements Pad {
     });
   }
 
+  /** Writes a withdrawal down in the coin's vault, as its next one, and approves it. */
+  private async propose(c: Pick<Live, "multisig" | "vault" | "nextIndex">, instructions: TransactionInstruction[], first: TransactionInstruction[] = []) {
+    const { multisig: multisigPda, vault, nextIndex: transactionIndex } = c, member = this.bot.publicKey, { blockhash } = await this.rpc.getLatestBlockhash();
+    return this.send([
+      ...first,
+      squads.instructions.vaultTransactionCreate({
+        multisigPda, transactionIndex, creator: member, vaultIndex: 0, ephemeralSigners: 0,
+        transactionMessage: new TransactionMessage({ payerKey: vault, recentBlockhash: blockhash, instructions }),
+      }),
+      squads.instructions.proposalCreate({ multisigPda, transactionIndex, creator: member }),
+      squads.instructions.proposalApprove({ multisigPda, transactionIndex, member }),
+    ], [], 200_000);
+  }
   private async finish(multisigPda: PublicKey, transactionIndex: bigint) {
     const { instruction } = await squads.instructions.vaultTransactionExecute({ connection: this.rpc, multisigPda, transactionIndex, member: this.bot.publicKey });
     return this.send([
       instruction,
       // gives the bot back what the two records cost
       squads.instructions.vaultTransactionAccountsClose({ multisigPda, rentCollector: this.bot.publicKey, transactionIndex }),
-    ], [], 200_000);
+    ], [], 300_000);
   }
 
   private async paid(repoId: string, book: Book, slot: number) {
@@ -315,7 +351,7 @@ export abstract class SolanaPad implements Pad {
     return this.inTurn(async () => {
       const before = await this.one(repoId), me = String(who ?? before.row.accountId), { current } = await this.payoutOf(Number(me));
       if (!current || before.book.paying || BigInt(this.dueOf(before)[me] ?? 0) < BigInt(PADS[this.id].min!)) throw new Error("nothing to withdraw");
-      const { book, inVault, vault, multisig: multisigPda, nextIndex: transactionIndex, timeLock } = await this.counted(repoId);
+      const c = await this.counted(repoId), { book, inVault, vault, multisig: multisigPda, nextIndex: transactionIndex, timeLock } = c;
       const mine = BigInt(book.credits[me] ?? 0);
       // the treasury may be an empty account, which can't receive less than this
       const cut = BigInt(book.cut) >= RESERVE ? BigInt(book.cut) : 0n;
@@ -326,16 +362,8 @@ export abstract class SolanaPad implements Pad {
       // written first: if this machine stops halfway, `reconcile` finds out on Solana what happened
       await this.save(repoId, book);
 
-      const member = this.bot.publicKey, { blockhash } = await this.rpc.getLatestBlockhash();
       const pays = (to: PublicKey, lamports: bigint) => SystemProgram.transfer({ fromPubkey: vault, toPubkey: to, lamports });
-      book.slot = await this.send([
-        squads.instructions.vaultTransactionCreate({
-          multisigPda, transactionIndex, creator: member, vaultIndex: 0, ephemeralSigners: 0,
-          transactionMessage: new TransactionMessage({ payerKey: vault, recentBlockhash: blockhash, instructions: [pays(key(current), mine), ...(cut ? [pays(this.o.treasury, cut)] : [])] }),
-        }),
-        squads.instructions.proposalCreate({ multisigPda, transactionIndex, creator: member }),
-        squads.instructions.proposalApprove({ multisigPda, transactionIndex, member }),
-      ], [], 200_000) || book.slot;
+      book.slot = await this.propose(c, [pays(key(current), mine), ...(cut ? [pays(this.o.treasury, cut)] : [])]) || book.slot;
       await this.save(repoId, book);
       if (timeLock) return;
       try {
@@ -344,10 +372,15 @@ export abstract class SolanaPad implements Pad {
     });
   }
 
-  /** Sends every withdrawal whose wait is over. */
+  /** Sends every withdrawal whose wait is over, and completes coins' notes. */
   settle(): Promise<void> {
     return this.inTurn(async () => {
-      for (const { repoId, multisig, book, readyAt, nextIndex } of await this.live()) {
+      for (const { repoId, multisig, book, readyAt, nextIndex, missing } of await this.live()) {
+        const found = await missing?.().catch((e) => console.error(`${this.id} notes for ${repoId}:`, brief(e)));
+        if (found) {
+          const rows = await this.rows();
+          await this.store.write(`${this.id}:coins`, JSON.stringify({ ...rows, [repoId]: { ...rows[repoId], ...found } }));
+        }
         const p = book.paying;
         if (!p || BigInt(p.index) >= nextIndex || readyAt + 30 > now()) continue;
         await this.finish(multisig, BigInt(p.index)).then((slot) => this.paid(repoId, book, slot)).catch((e) => console.error(`${this.id} withdrawal for ${repoId}:`, brief(e)));

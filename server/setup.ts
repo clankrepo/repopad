@@ -10,6 +10,7 @@ import { Logos } from "./logo.ts";
 import { brief } from "./log.ts";
 import { Prices } from "./prices.ts";
 import { PumpPad } from "./pumpfun.ts";
+import { OwnPad } from "./meteora.ts";
 import { solanaRpc } from "./solana.ts";
 import { StonkPad } from "./stonkfun.ts";
 import { FileStore, RedisStore, type Store } from "./store.ts";
@@ -61,6 +62,8 @@ export function setup(env: NodeJS.ProcessEnv, serverless: boolean) {
     if (admin.equals(bot.publicKey)) throw new Error("SOLANA_ADMIN must not be the bot");
     const rpc = solanaRpc(need("SOLANA_RPC_URL")), o = { admin, treasury, dailyLimit };
     pads.push(new StonkPad(rpc, bot, store, { ...o, api: env.STONKFUN_API }), new PumpPad(rpc, bot, store, o));
+    // our own launchpad is switched on by its settings account
+    if (env.LAUNCHPAD_CONFIG?.trim()) pads.push(new OwnPad(rpc, bot, store, { ...o, config: address("LAUNCHPAD_CONFIG") }));
   }
   const chain = new Launchpads(pads, env.SET_ASIDE, env.EXTRA_LAUNCH);
   const avatars = env.AVATARS ?? "https://avatars.githubusercontent.com";

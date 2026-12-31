@@ -35,11 +35,12 @@ test("reads which launchpad to use, and asks when it isn't clear", () => {
     assert.deepEqual(p(`@clankrepo launch ${s}`), { ...pons, pad: "stonkfun" }, s);
   }
   for (const s of ["FASTDB on pump", "on pump.fun FASTDB", "$FASTDB on PumpFun!", "FASTDB on pump fun"]) assert.deepEqual(p(`@clankrepo launch ${s}`), { ...pons, pad: "pumpfun" }, s);
+  for (const s of ["FASTDB on clankrepo", "on ClankRepo.xyz FASTDB", "$FASTDB on CLANKREPO!"]) assert.deepEqual(p(`@clankrepo launch ${s}`), { ...pons, pad: "clankrepo" }, s);
   for (const s of ["FASTDB on bankr", "on Bankr.bot FASTDB", "$FASTDB on BANKR!"]) assert.deepEqual(p(`@clankrepo launch ${s}`), { ...pons, pad: "bankr" }, s);
   assert.deepEqual(p('@clankrepo launch FASTDB "Fast DB" on pons'), { ...pons, name: "Fast DB" });
   assert.deepEqual(p("@clankrepo launch FASTDB Fast DB on clanker"), { ...pons, pad: "clanker", name: "Fast DB" });
   assert.deepEqual(p("@clankrepo launch FASTDB Always On"), { ...pons, pad: "clanker", name: "Always On" });
-  for (const s of ["FASTDB pons", "FASTDB Pons", "FASTDB pump", "FASTDB pump.fun", "FASTDB on pumpswap", "PUMP on pump", "FASTDB via pons", "FASTDB Fast on pons please", "on pons", "PONS on pons", "FASTDB stonkfun", "FASTDB on solana", "FASTDB bankr", "FASTDB Fast on bankr please", "BNKR on bankr", "FASTDB Fast on stonk please", "STONK"]) {
+  for (const s of ["FASTDB pons", "FASTDB Pons", "FASTDB pump", "FASTDB pump.fun", "FASTDB on pumpswap", "PUMP on pump", "FASTDB via pons", "FASTDB Fast on pons please", "on pons", "PONS on pons", "FASTDB stonkfun", "FASTDB on solana", "FASTDB bankr", "FASTDB Fast on bankr please", "BNKR on bankr", "FASTDB on meteora", "FASTDB clankrepo", "CLANKREPO", "FASTDB Fast on stonk please", "STONK"]) {
     assert.equal(p(`@clankrepo launch ${s}`)?.kind, "invalid", s);
   }
 });

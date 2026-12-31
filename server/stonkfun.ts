@@ -2,7 +2,7 @@
 import type { AccountInfo, Connection, Keypair, PublicKey } from "@solana/web3.js";
 import type { LaunchOrder } from "./chain.ts";
 import { capSol, initialize, poolOf, raiseFrom } from "./launchlab.ts";
-import { SolanaPad, type SolanaOptions } from "./solana.ts";
+import { SolanaPad, type At, type SolanaOptions } from "./solana.ts";
 import type { Store } from "./store.ts";
 
 export class StonkPad extends SolanaPad {
@@ -15,13 +15,13 @@ export class StonkPad extends SolanaPad {
     this.api = o.api?.trim() || "https://stonkfun.xyz/api/public/v1";
   }
 
-  protected async opening(i: LaunchOrder, at: { payer: PublicKey; vault: PublicKey; mint: PublicKey }) {
+  protected async opening(i: LaunchOrder, at: At) {
     const r = await fetch(`${this.api}/launchlab/pricing?quoteMint=So11111111111111111111111111111111111111112`, {
       headers: { "user-agent": "Mozilla/5.0" }, signal: AbortSignal.timeout(20_000),
     });
     if (!r.ok) throw new Error(`StonkFun's pricing answered ${r.status}`);
     const raise = raiseFrom(((await r.json()) as any).data);
-    return initialize({ payer: at.payer, creator: at.vault, mint: at.mint, name: i.name, symbol: i.symbol, uri: i.contractURI, raise });
+    return [initialize({ payer: at.payer, creator: at.vault, mint: at.mint, name: i.name, symbol: i.symbol, uri: i.contractURI, raise })];
   }
 
   protected watched = (mint: PublicKey) => [poolOf(mint)];
