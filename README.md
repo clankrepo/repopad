@@ -1,5 +1,7 @@
 # ClankRepo
 
+[![$REPO on ClankRepo](https://www.clankrepo.xyz/badge/1515626639/pons.svg)](https://www.clankrepo.xyz/#/coin/1515626639/pons)
+
 A repo owner posts one GitHub comment, and the bot launches the repo's coin on Clanker v5 or Bankr (Base), Pons
 (Robinhood Chain), StonkFun or pump.fun (both Solana):
 
