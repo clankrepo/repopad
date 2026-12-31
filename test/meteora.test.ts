@@ -104,7 +104,7 @@ test("on real Solana programs: launch on our own launchpad, trade, collect, sell
   await pad.fund.split(81, []);
 
   // a launchpad that refuses costs nothing but an error, and a vault with a wait can't fetch
-  await buy(1_000_000_000n);
+  await buy(2_000_000_000n);
   const [multisigPda, held] = [new PublicKey((await row()).multisig), have(bot)];
   const lock = (timeLock: number) => send([squads.instructions.multisigSetTimeLock({ multisigPda, configAuthority: admin.publicKey, timeLock })], [admin], 200_000);
   await lock(60);
