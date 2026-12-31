@@ -228,7 +228,7 @@ function drawCoin() {
       !cfg.preview && !f?.gone && el("a", { class: "button quiet-button", href: `https://github.com/${repoOf(c)}`, target: "_blank", rel: "noopener" }, "See the repo"),
       ...[["website", "Website"], ["x", "X"], ["telegram", "Telegram"]].map(([k, label]) => /^https:\/\//.test(c.own?.[k] ?? "") && el("a", { class: "button quiet-button", href: c.own[k], target: "_blank", rel: "noopener noreferrer nofollow ugc" }, label)),
       !cfg.preview && copier("Copy address", c.token),
-      !cfg.preview && copier("Copy README badge", `[![$${c.symbol} on ClankRepo](${location.origin}/badge/${c.repoId}/${c.pad}.svg)](${location.origin}/#/coin/${c.repoId}/${c.pad})`),
+      !cfg.preview && copier("Copy README badge", `[![$${c.symbol} on Repopad](${location.origin}/badge/${c.repoId}/${c.pad}.svg)](${location.origin}/#/coin/${c.repoId}/${c.pad})`),
       !cfg.preview && el("a", { class: "address", href: `${padOf(c).explorer}/token/${c.token}`, target: "_blank", rel: "noopener" }, c.token),
       cfg.preview && el("p", { class: "soft" }, "This is a made-up example, not a real repo or coin.")),
     chart(c, more), people(c), repoNews(c, more)].filter(Boolean));
@@ -304,7 +304,7 @@ function collectPanels({ pad, payout: p, coins: list }, me) {
   return [
     el("div", { class: "panel" }, rows, pad === "pons" && el("p", { class: "soft" }, "Pons pays fees out in batches, so new trades can take a while to show up here."),
       pad === "stonkfun" && el("p", { class: "soft" }, `StonkFun pays fees out on its own schedule, so new trades can take a while to show up here. You can collect from ${units(at.min, at)}.`),
-      (pad === "pumpfun" || pad === "clankrepo") && el("p", { class: "soft" }, `You can collect from ${units(at.min, at)}.`)),
+      (pad === "pumpfun" || pad === "repopad") && el("p", { class: "soft" }, `You can collect from ${units(at.min, at)}.`)),
     el("div", { class: "panel" },
       p.current && el("p", {}, "Fees go to ", el("span", { class: "mono" }, p.current)),
       p.pending && el("p", {}, el("span", { class: "mono" }, p.pending), ` starts working on ${date(p.readyAt)}.`),

@@ -24,7 +24,7 @@ export type Coin = {
   cap: number;
   /** A withdrawal that has been asked for but not sent yet. */
   waiting?: { who: string; amount: string; to: string; readyAt: number; multisig?: string; index?: string };
-  /** Everything nobody has collected yet, after ClankRepo's part. The same as `fees` if that isn't set. */
+  /** Everything nobody has collected yet, after Repopad's part. The same as `fees` if that isn't set. */
   uncollected?: string;
   /** What each GitHub account can collect, by id. Not set where only the owner can. */
   due?: Record<string, string>;
@@ -304,7 +304,7 @@ const BANKR_FEES = {
   sell: { startPips: percentToPips("2"), steadyPips: percentToPips("2"), decaySecs: 0 },
 };
 
-/** Coins on ClankRepo's own Bankr launchpad. Its limits, set by scripts/bankr-setup.ts, fix every coin's fees. */
+/** Coins on Repopad's own Bankr launchpad. Its limits, set by scripts/bankr-setup.ts, fix every coin's fees. */
 export class BankrChain extends Chain {
   readonly id = "bankr";
   private sdk;

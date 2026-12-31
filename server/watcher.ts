@@ -65,7 +65,7 @@ export class Watcher {
       }
       // a daily sign of life, so silence is a warning too
       if (this.now() - this.state.lastHello > DAY) {
-        await this.o.send(`ClankRepo alerts for ${this.where} are working. You'll get this once a day. If it stops coming, check the watcher.`);
+        await this.o.send(`Repopad alerts for ${this.where} are working. You'll get this once a day. If it stops coming, check the watcher.`);
         this.state.lastHello = this.now();
         this.save();
       }

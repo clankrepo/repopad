@@ -5,7 +5,7 @@ const token = process.env.TELEGRAM_BOT_TOKEN?.trim();
 if (!token) throw new Error("Put TELEGRAM_BOT_TOKEN in .env first");
 const chosen = process.env.TELEGRAM_CHAT_ID?.trim();
 if (chosen) {
-  await new Telegram(token, chosen).send("ClankRepo alerts are connected. This is a test.");
+  await new Telegram(token, chosen).send("Repopad alerts are connected. This is a test.");
   console.log("Test message sent.");
 } else {
   const chats = await new Telegram(token, "").chats();

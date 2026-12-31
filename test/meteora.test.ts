@@ -63,8 +63,8 @@ test("on real Solana programs: launch on our own launchpad, trade, collect, sell
   t.diagnostic(`a launch costs ${before - have(bot)} lamports`);
   assert.ok(before - have(bot) < 20_000_000n);
   let c = await fresh();
-  assert.deepEqual([c.pad, c.token, c.symbol, c.fees, Math.round(c.cap)], ["clankrepo", token, "QUEUE", "0", 30]);
-  const row = async () => JSON.parse((await store.read("clankrepo:coins"))!)[81];
+  assert.deepEqual([c.pad, c.token, c.symbol, c.fees, Math.round(c.cap)], ["repopad", token, "QUEUE", "0", 30]);
+  const row = async () => JSON.parse((await store.read("repopad:coins"))!)[81];
   const mint = new PublicKey(token), [vault] = squads.getVaultPda({ multisigPda: new PublicKey((await row()).multisig), index: 0 }), pool = poolOf(config.publicKey, mint);
   assert.ok(s.get(pool)!.data.subarray(104, 136).equals(vault.toBuffer()), "the coin's vault is its creator");
   assert.equal(s.get(mint)!.data.readUInt32LE(0), 0, "nobody can make more of it");

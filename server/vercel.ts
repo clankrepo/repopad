@@ -19,7 +19,7 @@ export default async function (req: IncomingMessage, res: ServerResponse) {
   if (process.env.PREVIEW === "1") {
     const path = req.url?.split("?")[0];
     if (path === "/api/config") {
-      return json(200, { handle: "ClankRepo", avatars: "https://avatars.githubusercontent.com", pads: PADS, preview: true });
+      return json(200, { handle: "Repopad", avatars: "https://avatars.githubusercontent.com", pads: PADS, preview: true });
     }
     if (path === "/api/coins") return json(200, samples());
     return json(404, { error: "Launches aren't open yet." });

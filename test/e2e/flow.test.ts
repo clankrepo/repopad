@@ -51,7 +51,7 @@ test("launch, trade and collect on Bankr, where the first wallet works at once",
   await s.skip(60); // past the opening fee
   await s.trade(coin, "0.02", 5);
   const terms = await feesOf(coin.token as `0x${string}`);
-  // of 0.1 ETH: 2%, less Bankr's 30%, then 90 to the owner and 10 to ClankRepo
+  // of 0.1 ETH: 2%, less Bankr's 30%, then 90 to the owner and 10 to Repopad
   assert.ok(near(terms.owner, 126n * 10n ** 13n), `owner ${terms.owner}`);
   assert.ok(near(terms.treasury, 14n * 10n ** 13n), `treasury ${terms.treasury}`);
 

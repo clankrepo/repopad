@@ -1,4 +1,4 @@
-// Registers ClankRepo's launchpad on Bankr, on Base, and fixes the terms of every coin on it. Spends Bankr's 0.01 ETH bond.
+// Registers Repopad's launchpad on Bankr, on Base, and fixes the terms of every coin on it. Spends Bankr's 0.01 ETH bond.
 //
 //   PAD_KEY=<admin key> TREASURY=0x… PAD_BOT=0x… BASE_RPC_URL=… node scripts/bankr-setup.ts
 //   LAUNCHPAD_ID=<id> as well: skips registering, to finish or repeat the rest.
@@ -28,7 +28,7 @@ export async function setupBankr(o: { key: Hex; treasury: Address; bot: Address;
 
   let id = o.launchpadId;
   if (id === undefined) {
-    // ClankRepo's 10% of what's left of each fee after Bankr's cut. Bankr pays it straight to the treasury.
+    // Repopad's 10% of what's left of each fee after Bankr's cut. Bankr pays it straight to the treasury.
     const tx = await launchpads.register({ operator: account.address, payees: [{ address: o.treasury, shareBps: 1_000 }] });
     if (tx.value > parseEther("0.01")) throw new Error(`Bankr's bond is now ${formatEther(tx.value)} ETH`);
     id = launchpads.launchpadIdFromReceipt(await send("Registered", tx));

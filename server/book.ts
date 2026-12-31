@@ -17,7 +17,7 @@ export type Paying = { index: string; who: string; to: string; amount: string; c
 export type Book = {
   /** By GitHub account id. */
   credits: Record<string, string>;
-  /** ClankRepo's part. */
+  /** Repopad's part. */
   cut: string;
   /** Shares of the owner's 90%, for fees from now on. The owner keeps the rest. */
   split: Person[];

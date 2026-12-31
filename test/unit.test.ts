@@ -17,31 +17,31 @@ import { describe, type PadId } from "../server/pads.ts";
 import { open, seal } from "../server/session.ts";
 import { FileStore } from "../server/store.ts";
 
-const B = "clankrepo";
+const B = "repopad";
 const p = (s: string) => parseCommand(s, B);
 
 test("reads the command", () => {
-  assert.deepEqual(p("@clankrepo launch FASTDB"), { kind: "launch", pad: "clanker", symbol: "FASTDB" });
-  assert.deepEqual(p("Hi!\r\n  @ClankRepo  LAUNCH $fastdb  Fast DB \r\nthanks"), { kind: "launch", pad: "clanker", symbol: "FASTDB", name: "Fast DB" });
-  assert.deepEqual(p('@clankrepo launch FAST "Fast DB"'), { kind: "launch", pad: "clanker", symbol: "FAST", name: "Fast DB" });
+  assert.deepEqual(p("@repopad launch FASTDB"), { kind: "launch", pad: "clanker", symbol: "FASTDB" });
+  assert.deepEqual(p("Hi!\r\n  @Repopad  LAUNCH $fastdb  Fast DB \r\nthanks"), { kind: "launch", pad: "clanker", symbol: "FASTDB", name: "Fast DB" });
+  assert.deepEqual(p('@repopad launch FAST "Fast DB"'), { kind: "launch", pad: "clanker", symbol: "FAST", name: "Fast DB" });
 });
 test("reads which launchpad to use, and asks when it isn't clear", () => {
   const pons = { kind: "launch", pad: "pons", symbol: "FASTDB" };
   for (const s of ["FASTDB on pons", "$fastdb ON Pons.", "on pons FASTDB", "FASTDB on ponsfamily.com", "FASTDB   on   pons  ", `FASTDB on pons ![x](${AT})`]) {
-    const { image: _, ...got } = p(`@clankrepo launch ${s}`) as any;
+    const { image: _, ...got } = p(`@repopad launch ${s}`) as any;
     assert.deepEqual(got, pons, s);
   }
   for (const s of ["FASTDB on stonkfun", "on StonkFun.xyz FASTDB", "FASTDB on stonk.fun", "FASTDB on stonk", "FASTDB on stonk fun."]) {
-    assert.deepEqual(p(`@clankrepo launch ${s}`), { ...pons, pad: "stonkfun" }, s);
+    assert.deepEqual(p(`@repopad launch ${s}`), { ...pons, pad: "stonkfun" }, s);
   }
-  for (const s of ["FASTDB on pump", "on pump.fun FASTDB", "$FASTDB on PumpFun!", "FASTDB on pump fun"]) assert.deepEqual(p(`@clankrepo launch ${s}`), { ...pons, pad: "pumpfun" }, s);
-  for (const s of ["FASTDB on clankrepo", "on ClankRepo.xyz FASTDB", "$FASTDB on CLANKREPO!"]) assert.deepEqual(p(`@clankrepo launch ${s}`), { ...pons, pad: "clankrepo" }, s);
-  for (const s of ["FASTDB on bankr", "on Bankr.bot FASTDB", "$FASTDB on BANKR!"]) assert.deepEqual(p(`@clankrepo launch ${s}`), { ...pons, pad: "bankr" }, s);
-  assert.deepEqual(p('@clankrepo launch FASTDB "Fast DB" on pons'), { ...pons, name: "Fast DB" });
-  assert.deepEqual(p("@clankrepo launch FASTDB Fast DB on clanker"), { ...pons, pad: "clanker", name: "Fast DB" });
-  assert.deepEqual(p("@clankrepo launch FASTDB Always On"), { ...pons, pad: "clanker", name: "Always On" });
-  for (const s of ["FASTDB pons", "FASTDB Pons", "FASTDB pump", "FASTDB pump.fun", "FASTDB on pumpswap", "PUMP on pump", "FASTDB via pons", "FASTDB Fast on pons please", "on pons", "PONS on pons", "FASTDB stonkfun", "FASTDB on solana", "FASTDB bankr", "FASTDB Fast on bankr please", "BNKR on bankr", "FASTDB on meteora", "FASTDB clankrepo", "CLANKREPO", "FASTDB Fast on stonk please", "STONK"]) {
-    assert.equal(p(`@clankrepo launch ${s}`)?.kind, "invalid", s);
+  for (const s of ["FASTDB on pump", "on pump.fun FASTDB", "$FASTDB on PumpFun!", "FASTDB on pump fun"]) assert.deepEqual(p(`@repopad launch ${s}`), { ...pons, pad: "pumpfun" }, s);
+  for (const s of ["FASTDB on repopad", "on Repopad.xyz FASTDB", "$FASTDB on CLANKREPO!"]) assert.deepEqual(p(`@repopad launch ${s}`), { ...pons, pad: "repopad" }, s);
+  for (const s of ["FASTDB on bankr", "on Bankr.bot FASTDB", "$FASTDB on BANKR!"]) assert.deepEqual(p(`@repopad launch ${s}`), { ...pons, pad: "bankr" }, s);
+  assert.deepEqual(p('@repopad launch FASTDB "Fast DB" on pons'), { ...pons, name: "Fast DB" });
+  assert.deepEqual(p("@repopad launch FASTDB Fast DB on clanker"), { ...pons, pad: "clanker", name: "Fast DB" });
+  assert.deepEqual(p("@repopad launch FASTDB Always On"), { ...pons, pad: "clanker", name: "Always On" });
+  for (const s of ["FASTDB pons", "FASTDB Pons", "FASTDB pump", "FASTDB pump.fun", "FASTDB on pumpswap", "PUMP on pump", "FASTDB via pons", "FASTDB Fast on pons please", "on pons", "PONS on pons", "FASTDB stonkfun", "FASTDB on solana", "FASTDB bankr", "FASTDB Fast on bankr please", "BNKR on bankr", "FASTDB on meteora", "FASTDB repopad", "CLANKREPO", "REPOPAD", "FASTDB Fast on stonk please", "STONK"]) {
+    assert.equal(p(`@repopad launch ${s}`)?.kind, "invalid", s);
   }
 });
 test("a coin's description starts with the repo's own", () => {
@@ -52,7 +52,7 @@ test("a coin's description starts with the repo's own", () => {
   assert.ok(describe("a/b", "x".repeat(999)).length < 270);
 });
 test("reads a description and links under the command", () => {
-  const about = (s: string) => (p(`@clankrepo launch TOAD\n${s}`) as any).about;
+  const about = (s: string) => (p(`@repopad launch TOAD\n${s}`) as any).about;
   assert.deepEqual(about(`Description:  A  toad\n\n![x](${AT})\n- **Website:** toad.dev\nX: @toad_\ntelegram: https://t.me/toadchat/`),
     { description: "A toad", website: "https://toad.dev/", x: "https://x.com/toad_", telegram: "https://t.me/toadchat" });
   assert.deepEqual(about("twitter: https://twitter.com/toad?s=20\ntg: t.me/+AbCdEfGh12\nsite: <https://a.b.dev/x?y=1>"),
@@ -60,14 +60,14 @@ test("reads a description and links under the command", () => {
   assert.equal(about("x: https://x.com/i/communities/123").x, "https://x.com/i/communities/123");
   assert.equal(about("Thanks!\nThis is only a test: ignore it\nwebsite:"), undefined);
   assert.equal(about("> website: https://quoted.dev"), undefined);
-  assert.equal((p("description: before\n@clankrepo launch TOAD") as any).about, undefined);
+  assert.equal((p("description: before\n@repopad launch TOAD") as any).about, undefined);
   for (const s of [
     "website: http://toad.dev", "website: javascript:alert(1)", "website: https://a@evil.dev", "website: soon", "website: https://127.0.0.1", "website: https://toad.dev:8080",
     `website: https://toad.dev/${"a".repeat(200)}`, "x: https://evil.dev/toad", "x: https://x.com/toad/status/1", "x: a b", "telegram: https://t.me.evil.dev/toad", "telegram: ab", `description: ${"a".repeat(201)}`,
-  ]) assert.equal(p(`@clankrepo launch TOAD\n${s}`)?.kind, "invalid", s);
+  ]) assert.equal(p(`@repopad launch TOAD\n${s}`)?.kind, "invalid", s);
 });
 test("reads splits, bounties and stats", () => {
-  const s = (t: string) => p(`@clankrepo ${t}`) as any;
+  const s = (t: string) => p(`@repopad ${t}`) as any;
   assert.deepEqual(s("split @ann 20% @Ben-2 10%"), { kind: "split", people: [{ login: "ann", percent: 20 }, { login: "Ben-2", percent: 10 }] });
   assert.deepEqual(s("split @ann 20%, @ben 10% and @cy: 5% on pump"), { kind: "split", pad: "pumpfun", people: [{ login: "ann", percent: 20 }, { login: "ben", percent: 10 }, { login: "cy", percent: 5 }] });
   assert.deepEqual(s("Split off"), { kind: "split", people: [] });
@@ -83,15 +83,15 @@ test("reads splits, bounties and stats", () => {
 });
 test("ignores talk about the command", () => {
   for (const s of [
-    "", "launch FASTDB", "@clankrepo hello", "@clankrepo launcher X", "@clankrepo2 launch FASTDB",
-    "try @clankrepo launch FASTDB", "> @clankrepo launch FASTDB", "```\n@clankrepo launch FASTDB\n```",
-    "~~~~\n~~~\n@clankrepo launch FASTDB", "    @clankrepo launch FASTDB", "`@clankrepo launch FASTDB`",
-    "<!-- \n@clankrepo launch FASTDB\n-->",
+    "", "launch FASTDB", "@repopad hello", "@repopad launcher X", "@repopad2 launch FASTDB",
+    "try @repopad launch FASTDB", "> @repopad launch FASTDB", "```\n@repopad launch FASTDB\n```",
+    "~~~~\n~~~\n@repopad launch FASTDB", "    @repopad launch FASTDB", "`@repopad launch FASTDB`",
+    "<!-- \n@repopad launch FASTDB\n-->",
   ]) assert.equal(p(s), null, s);
 });
 test("refuses bad tickers and names", () => {
   for (const s of ["", "A", "TOOLONGTICKER", "FÄST", "USDC", "$eth", "OK [x](http://evil)", "OK @someone", `OK ${"a".repeat(33)}`]) {
-    assert.equal(p(`@clankrepo launch ${s}`)?.kind, "invalid", s);
+    assert.equal(p(`@repopad launch ${s}`)?.kind, "invalid", s);
   }
 });
 const ASSET = "8c8ce705-e76c-4fd7-a082-3a2c3ab163cf", AT = `https://github.com/user-attachments/assets/${ASSET}`;
@@ -100,20 +100,20 @@ test("reads an attached picture, wherever GitHub puts it", () => {
   for (const s of [
     `TOAD![image](${AT})`, `TOAD ![image](${AT})`, `TOAD\n\n![my toad (1)](${AT} "x")`, `TOAD\r\n<img width="4" alt="Image" src="${AT}" />`,
     `TOAD ![a](https://evil.example/x.png) ![b](${AT})`,
-  ]) assert.deepEqual(p(`@clankrepo launch ${s}`), want, s);
-  assert.deepEqual(p(`@clankrepo launch TOAD The Toad ![image](${AT})`), { ...want, name: "The Toad" });
-  assert.deepEqual(p(`![image](${AT})\n@clankrepo launch TOAD`), { kind: "launch", pad: "clanker", symbol: "TOAD" }, "a picture before the command isn't the logo");
+  ]) assert.deepEqual(p(`@repopad launch ${s}`), want, s);
+  assert.deepEqual(p(`@repopad launch TOAD The Toad ![image](${AT})`), { ...want, name: "The Toad" });
+  assert.deepEqual(p(`![image](${AT})\n@repopad launch TOAD`), { kind: "launch", pad: "clanker", symbol: "TOAD" }, "a picture before the command isn't the logo");
   for (const u of ["https://evil.example/a.png", `${AT}/../x`, `https://github.com.evil.example/user-attachments/assets/${ASSET}`, `http://127.0.0.1/user-attachments/assets/${ASSET}`]) {
-    assert.equal(p(`@clankrepo launch TOAD ![i](${u})`)?.kind, "invalid", u);
+    assert.equal(p(`@repopad launch TOAD ![i](${u})`)?.kind, "invalid", u);
   }
 });
 test("hostile text is read quickly", () => {
   const t = Date.now();
-  for (const x of ["![", "<img ", "![a](", "<img src=", "![a](b(", "<img src="]) p(`@clankrepo launch TOAD ${x.repeat(65_000 / x.length)}`);
-  p(`@clankrepo launch TOAD <img ${" ".repeat(65_000)}`); p(`@clankrepo launch TOAD <img ${" src=".repeat(13_000)}>`);
-  p(`@clankrepo launch TOAD${" ".repeat(65_000)}x on${" ".repeat(65_000)}x`); p(`@clankrepo launch TOAD ${"on ".repeat(21_000)}`);
-  for (const x of ["@a 1% ", "@", " ", "on ", "1"]) for (const c of ["split", "bounty", "stats"]) p(`@clankrepo ${c} ${x.repeat(65_000 / x.length)}x`);
-  for (const x of ["/", "?#", "a.", "- ", "* "]) for (const f of ["x: ", "website: ", "tg: t.me/", "description: ", ""]) p(`@clankrepo launch TOAD\n${f}${x.repeat(65_000 / x.length)}z`);
+  for (const x of ["![", "<img ", "![a](", "<img src=", "![a](b(", "<img src="]) p(`@repopad launch TOAD ${x.repeat(65_000 / x.length)}`);
+  p(`@repopad launch TOAD <img ${" ".repeat(65_000)}`); p(`@repopad launch TOAD <img ${" src=".repeat(13_000)}>`);
+  p(`@repopad launch TOAD${" ".repeat(65_000)}x on${" ".repeat(65_000)}x`); p(`@repopad launch TOAD ${"on ".repeat(21_000)}`);
+  for (const x of ["@a 1% ", "@", " ", "on ", "1"]) for (const c of ["split", "bounty", "stats"]) p(`@repopad ${c} ${x.repeat(65_000 / x.length)}x`);
+  for (const x of ["/", "?#", "a.", "- ", "* "]) for (const f of ["x: ", "website: ", "tg: t.me/", "description: ", ""]) p(`@repopad launch TOAD\n${f}${x.repeat(65_000 / x.length)}z`);
   assert.ok(Date.now() - t < 1500, `${Date.now() - t} ms`);
 });
 const png = (w: number, h: number) => {
@@ -182,7 +182,7 @@ beforeEach(() => {
   stateFile = join(mkdtempSync(join(tmpdir(), "rc-test-")), "bot.json");
   gh.addRepo(ada, "db", 1);
 });
-const cmd = "@clankrepo launch FASTDB";
+const cmd = "@repopad launch FASTDB";
 
 test("the owner launches once, and asking again returns the same coin", async () => {
   gh.say("ada/db", 1, ada, cmd);
@@ -193,7 +193,7 @@ test("the owner launches once, and asking again returns the same coin", async ()
   assert.deepEqual([calls[0]!.name, calls[0]!.accountId], ["db", 501]);
   assert.match(gh.replies("ada/db")[0]!, /FASTDB is live/);
   assert.equal(gh.replies("ada/db").length, 1);
-  gh.say("ada/db", 1, ada, "@clankrepo launch OTHER");
+  gh.say("ada/db", 1, ada, "@repopad launch OTHER");
   await bot.tick();
   assert.equal(calls.length, 1);
   assert.match(gh.replies("ada/db")[1]!, /already has its coin/);
@@ -202,7 +202,7 @@ test("the command also works as an issue's own text, once", async () => {
   gh.open("ada/db", 7, ada, cmd);
   const bot = newBot();
   await bot.tick();
-  gh.say("ada/db", 7, eve, "@repocoin nice, hi @clankrepo");
+  gh.say("ada/db", 7, eve, "@repocoin nice, hi @repopad");
   await bot.tick();
   assert.equal(calls.length, 1);
   assert.equal(gh.replies("ada/db", 7).length, 1);
@@ -222,7 +222,7 @@ test("strangers get silence", async () => {
   assert.equal(gh.replies("ada/db").length, 0);
 });
 test("a stranger's comment doesn't hide the owner's in the same thread", async () => {
-  gh.say("ada/db", 1, eve, "@clankrepo launch EVIL");
+  gh.say("ada/db", 1, eve, "@repopad launch EVIL");
   gh.say("ada/db", 1, ada, cmd);
   await newBot().tick();
   assert.deepEqual(calls.map((c) => c.symbol), ["FASTDB"]);
@@ -332,23 +332,23 @@ const bob = { id: 777, login: "bob", type: "User" };
 test("the owner shares fees by name, and mistakes change nothing", async () => {
   gh.people = [ada, bob, { id: 5, login: "bigco", type: "Organization" }];
   const { log } = purse();
-  for (const [t, why] of [["@nobody 5%", /can't find a person called nobody/], ["@bigco 5%", /can't find a person/], ["@ada 5%", /leave yourself out/], ["bob 5%", /Try: `@clankrepo split/]] as const) {
-    gh.say("ada/db", 1, ada, `@clankrepo split ${t}`);
+  for (const [t, why] of [["@nobody 5%", /can't find a person called nobody/], ["@bigco 5%", /can't find a person/], ["@ada 5%", /leave yourself out/], ["bob 5%", /Try: `@repopad split/]] as const) {
+    gh.say("ada/db", 1, ada, `@repopad split ${t}`);
     await newBot().tick();
     assert.match(gh.replies("ada/db").at(-1)!, why);
   }
-  gh.say("ada/db", 1, eve, "@clankrepo split @eve 100%");
-  gh.editedNodes.add(gh.say("ada/db", 1, ada, "@clankrepo split @eve 100%").node_id);
+  gh.say("ada/db", 1, eve, "@repopad split @eve 100%");
+  gh.editedNodes.add(gh.say("ada/db", 1, ada, "@repopad split @eve 100%").node_id);
   await newBot().tick();
   assert.match(gh.replies("ada/db").at(-1)!, /edited/);
   assert.deepEqual(log, []);
-  gh.say("ada/db", 1, ada, "@clankrepo split @BOB 25%");
+  gh.say("ada/db", 1, ada, "@repopad split @BOB 25%");
   await newBot().tick();
   assert.deepEqual(log, [["split", [{ id: 777, login: "bob", percent: 25 }]]]);
   assert.match(gh.replies("ada/db").at(-1)!, /pump\.fun[^]*bob\]\(https:\/\/github\.com\/bob\): 25%[^]*You: 75%/);
 });
 test("sharing needs a coin on Solana that this account launched", async () => {
-  const asks = async (t = "@clankrepo split @bob 5%") => { gh.say("ada/db", 1, ada, t); await newBot().tick(); return gh.replies("ada/db").at(-1)!; };
+  const asks = async (t = "@repopad split @bob 5%") => { gh.say("ada/db", 1, ada, t); await newBot().tick(); return gh.replies("ada/db").at(-1)!; };
   gh.people = [bob];
   assert.match(await asks(), /doesn't have a coin/);
   const none = purse(null);
@@ -357,20 +357,20 @@ test("sharing needs a coin on Solana that this account launched", async () => {
   funds = [];
   const other = purse(502); // the repo changed hands after its launch
   assert.match(await asks(), /Only the GitHub account that launched/);
-  assert.match(await asks("@clankrepo bounty 0.1 SOL"), /Only the GitHub account that launched/);
+  assert.match(await asks("@repopad bounty 0.1 SOL"), /Only the GitHub account that launched/);
   assert.deepEqual([none.log, other.log, other.open], [[], [], []]);
 });
 test("a bounty is set aside, and goes to the author of the merged pull request", async () => {
   const { log, open } = purse(), node = gh.open("ada/db", 7, ada, "Broken").node_id;
   gh.issues.set(node, { state: "OPEN", repoId: 1, closer: undefined });
   const say = async (t: string) => { gh.say("ada/db", 7, ada, t); await newBot().tick(); return gh.replies("ada/db", 7).at(-1)!; };
-  assert.match(await say("@clankrepo bounty 0.001 SOL"), /at least 0\.01 SOL/);
-  assert.match(await say("@clankrepo bounty 5 SOL"), /has 1 SOL of your own fees/);
+  assert.match(await say("@repopad bounty 0.001 SOL"), /at least 0\.01 SOL/);
+  assert.match(await say("@repopad bounty 5 SOL"), /has 1 SOL of your own fees/);
   gh.failReplies = 1;
-  gh.say("ada/db", 7, ada, "@clankrepo bounty 0.5 SOL");
+  gh.say("ada/db", 7, ada, "@repopad bounty 0.5 SOL");
   await newBot().tick(); await newBot().tick();
   assert.match(gh.replies("ada/db", 7).at(-1)!, /^\*\*0\.5 SOL bounty/, "a lost reply is sent again, without a second bounty");
-  assert.match(await say("@clankrepo bounty 0.2 SOL"), /already has a bounty of 0\.5 SOL/);
+  assert.match(await say("@repopad bounty 0.2 SOL"), /already has a bounty of 0\.5 SOL/);
   const pr = (over: object) => ({ number: 9, merged: true, repository: { databaseId: 1 }, author: { login: "bob", databaseId: 777 }, ...over });
   // closed by hand, by an unmerged or foreign pull request, or reopened: nobody is paid
   for (const [state, closer] of [["CLOSED", null], ["CLOSED", pr({ merged: false })], ["CLOSED", pr({ repository: { databaseId: 2 } })], ["OPEN", pr({})]] as const) {
@@ -389,7 +389,7 @@ test("a bounty is set aside, and goes to the author of the merged pull request",
 test("bounties go back when there's no other person to pay, and can be cancelled", async () => {
   const { log, open } = purse();
   for (const [n, author] of [[7, { login: "ada", databaseId: 501 }], [8, { login: "robot" }], [9, null]] as const) {
-    const node = gh.open("ada/db", n, ada, "@clankrepo bounty 0.1 SOL").node_id;
+    const node = gh.open("ada/db", n, ada, "@repopad bounty 0.1 SOL").node_id;
     gh.issues.set(node, { state: "OPEN", repoId: 1, closer: undefined });
     await newBot().tick();
     gh.issues.set(node, { state: "CLOSED", repoId: 1, closer: { number: 3, merged: true, repository: { databaseId: 1 }, author } });
@@ -397,7 +397,7 @@ test("bounties go back when there's no other person to pay, and can be cancelled
     assert.match(gh.replies("ada/db", n).at(-1)!, /went back to the repo's owner/);
   }
   assert.deepEqual(log.map((x: any) => x[2]), [null, null, null]);
-  const node = gh.open("ada/db", 10, ada, "@clankrepo bounty 0.1 SOL").node_id;
+  const node = gh.open("ada/db", 10, ada, "@repopad bounty 0.1 SOL").node_id;
   gh.issues.set(node, { state: "OPEN", repoId: 1, closer: undefined });
   await newBot().tick();
   gh.issues.set(node, null); // hidden for a while
@@ -405,27 +405,27 @@ test("bounties go back when there's no other person to pay, and can be cancelled
   gh.issues.set(node, { state: "OPEN", repoId: 1, closer: undefined });
   await newBot().tick();
   assert.deepEqual(log.slice(3), [["lost", 10, true], ["lost", 10, false]]);
-  gh.say("ada/db", 10, eve, "@clankrepo bounty cancel");
+  gh.say("ada/db", 10, eve, "@repopad bounty cancel");
   await newBot().tick();
   assert.equal(open.length, 1);
-  gh.say("ada/db", 10, ada, "@clankrepo bounty cancel");
+  gh.say("ada/db", 10, ada, "@repopad bounty cancel");
   await newBot().tick();
   assert.match(gh.replies("ada/db", 10).at(-1)!, /cancelled\. 0\.1 SOL is back/);
 });
 test("with two Solana coins, a bounty asks which one pays", async () => {
   const a = purse(), b = purse(501, "stonkfun");
-  gh.open("ada/db", 7, ada, "@clankrepo bounty 0.5 SOL");
+  gh.open("ada/db", 7, ada, "@repopad bounty 0.5 SOL");
   await newBot().tick();
-  assert.match(gh.replies("ada/db", 7)[0]!, /Say which one pays: `@clankrepo bounty 0\.5 SOL on pump`/);
-  gh.say("ada/db", 7, ada, "@clankrepo bounty 0.5 SOL on stonkfun");
+  assert.match(gh.replies("ada/db", 7)[0]!, /Say which one pays: `@repopad bounty 0\.5 SOL on pump`/);
+  gh.say("ada/db", 7, ada, "@repopad bounty 0.5 SOL on stonkfun");
   await newBot().tick();
   assert.deepEqual([a.open.length, b.open.length], [0, 1]);
 });
 test("anyone can ask for stats, but not too often", async () => {
   const store = new FileStore(stateFile), coin = (over: object) => ({ pad: "pumpfun", repoId: "1", symbol: "FASTDB", fees: "0", uncollected: "250000000", cap: 30, market: { price: 0.00000412, usd: 4120, change24h: 12.34, volume24h: 900 }, ...over });
   const bot = new Bot(new GitHub(gh.url, "bot-token"), chain, store, logos(), { handle: B, site: "http://site", avatars: "http://avatars", coins: async () => [coin({}), coin({ pad: "bankr", hidden: true }), coin({ repoId: "2" })] as any });
-  gh.say("ada/db", 1, eve, "@clankrepo stats");
-  gh.say("ada/db", 1, eve, "@clankrepo stats");
+  gh.say("ada/db", 1, eve, "@repopad stats");
+  gh.say("ada/db", 1, eve, "@repopad stats");
   await bot.tick();
   assert.equal(gh.replies("ada/db").length, 1);
   assert.match(gh.replies("ada/db")[0]!, /\$FASTDB on pump\.fun\]\(http:\/\/site\/#\/coin\/1\/pumpfun\) \| \$0\.00000412 \| \$4\.1K \| \+12\.3% \| \$900 \| 0\.25 SOL \|$/);
@@ -467,21 +467,21 @@ test("a failed launch's picture isn't left on a later one without a picture", as
 test("the bot's account can launch from its own repo, but nothing said before this existed counts", async () => {
   gh.addRepo(gh.bot, "mine", 1); gh.addRepo(gh.bot, "later", 2); gh.addRepo(gh.bot, "quiet", 3, { private: true });
   const old = new Date(Date.now() - 5 * 60_000).toISOString();
-  gh.say("ClankRepo/mine", 1, gh.bot, "@clankrepo launch OLD", { created_at: old });
+  gh.say("Repopad/mine", 1, gh.bot, "@repopad launch OLD", { created_at: old });
   await newBot().tick();
   await newBot().tick();
   assert.equal(calls.length, 0);
   await new Promise((r) => setTimeout(r, 1100)); // GitHub's times have one-second steps
-  gh.say("ClankRepo/mine", 1, gh.bot, "@clankrepo launch COOLCAT Cool Cat");
-  gh.say("ClankRepo/later", 1, eve, "@clankrepo launch EVIL");
-  gh.say("ClankRepo/quiet", 1, gh.bot, "@clankrepo launch SECRET");
+  gh.say("Repopad/mine", 1, gh.bot, "@repopad launch COOLCAT Cool Cat");
+  gh.say("Repopad/later", 1, eve, "@repopad launch EVIL");
+  gh.say("Repopad/quiet", 1, gh.bot, "@repopad launch SECRET");
   for (let i = 0; i < 3; i++) await newBot().tick();
   assert.deepEqual(calls.map((c) => [c.symbol, c.name]), [["COOLCAT", "Cool Cat"]]);
-  assert.equal(gh.comments.filter((c) => c.repo === "ClankRepo/mine" && /is live/.test(c.body)).length, 1);
+  assert.equal(gh.comments.filter((c) => c.repo === "Repopad/mine" && /is live/.test(c.body)).length, 1);
 });
 test("details reach the launch, and a failed launch's don't stay", async () => {
   const saved = async () => JSON.parse((await new FileStore(stateFile).read("about")) ?? "{}");
-  gh.say("ada/db", 1, ada, "@clankrepo launch FASTDB on pons\ndescription: Quick\nx: @fast");
+  gh.say("ada/db", 1, ada, "@repopad launch FASTDB on pons\ndescription: Quick\nx: @fast");
   failing = 9;
   await newBot().tick();
   assert.deepEqual(await saved(), { 1: { description: "Quick", x: "https://x.com/fast" } });
@@ -490,18 +490,18 @@ test("details reach the launch, and a failed launch's don't stay", async () => {
   assert.equal(calls[0]!.description, "Quick. The coin of github.com/ada/db, launched by the repo's owner. https://x.com/fast");
   gh.addRepo(ada, "two", 2);
   await (await import("../server/about.ts")).saveAbout(new FileStore(stateFile), 2, { x: "https://x.com/old" });
-  gh.say("ada/two", 1, ada, "@clankrepo launch TWO");
+  gh.say("ada/two", 1, ada, "@repopad launch TWO");
   await newBot().tick();
   assert.deepEqual((await saved())[2], {});
 });
 test("on pons goes to Pons, with a full logo address, and says so", async () => {
   gh.addRepo(ada, "db", 1); gh.assets.set(ASSET, png(64, 64)); gh.addRepo(ada, "two", 2);
-  gh.say("ada/db", 1, ada, `@clankrepo launch FASTDB on pons\n![x](${AT})`);
-  gh.say("ada/two", 1, ada, "@clankrepo launch TWO on pons");
+  gh.say("ada/db", 1, ada, `@repopad launch FASTDB on pons\n![x](${AT})`);
+  gh.say("ada/two", 1, ada, "@repopad launch TWO on pons");
   await newBot().tick();
   assert.deepEqual(calls.map((c) => [c.pad, c.name, c.logo]), [["pons", "db", "http://site/logo/1"], ["pons", "two", "http://avatars/u/501"]]);
   assert.match(gh.replies("ada/db")[0]!, /live on Pons, on Robinhood Chain.*ponsfamily\.com\/launchpad\/0xTOKEN1/);
-  gh.say("ada/db", 1, ada, "@clankrepo launch AGAIN");
+  gh.say("ada/db", 1, ada, "@repopad launch AGAIN");
   await newBot().tick();
   assert.equal(calls.length, 2, "one coin per repo, whichever launchpad");
   assert.match(gh.replies("ada/db")[1]!, /already has its coin: https:\/\/ponsfamily/);
@@ -510,7 +510,7 @@ test("before Pons is switched on, asking for it launches nothing", async (t) => 
   gh.addRepo(ada, "db", 1);
   ponsOff = true;
   t.after(() => { ponsOff = false; });
-  gh.say("ada/db", 1, ada, "@clankrepo launch FASTDB on pons");
+  gh.say("ada/db", 1, ada, "@repopad launch FASTDB on pons");
   await newBot().tick();
   assert.equal(calls.length, 0);
   assert.match(gh.replies("ada/db")[0]!, /Pons isn't open yet/);

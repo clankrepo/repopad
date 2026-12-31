@@ -116,8 +116,8 @@ export function state([curve, pool, position]: (AccountInfo<Buffer> | null | und
 }
 
 export class OwnPad extends SolanaPad {
-  readonly id = "clankrepo";
-  protected readonly label = "clankrepo own";
+  readonly id = "repopad";
+  protected readonly label = "repopad own";
   private config: PublicKey;
 
   constructor(rpc: Connection, bot: Keypair, store: Store, o: SolanaOptions & { config: PublicKey }) {

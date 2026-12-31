@@ -76,6 +76,7 @@ export class RedisStore implements Store {
     if (!r.ok || v.error) throw new Error(`Redis ${command[0]} failed: ${v.error ?? r.status}`);
     return v.result as T;
   }
+  // the project's first name. Changing it would lose sight of everything stored
   read = (key: string) => this.run<string | null>("GET", `clankrepo:${key}`);
   async write(key: string, value: string) { await this.run("SET", `clankrepo:${key}`, value); }
   private take = async (key: string, value: string, ttlMs: number) =>

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>ClankRepo: coins launched from GitHub</title>
+<title>Repopad: coins launched from GitHub</title>
 <meta name="description" content="A live feed of coins launched by the owners of GitHub repos, with each repo's real commit activity.">
 <meta name="theme-color" content="#131318">
 <link rel="icon" href="/icon.svg">
@@ -14,7 +14,7 @@
 <body>
 <a class="skip" href="#main">Skip to content</a>
 <header class="bar">
-  <a class="brand" href="#/"><img src="/icon.svg" alt="" width="30" height="30">ClankRepo</a>
+  <a class="brand" href="#/"><img src="/icon.svg" alt="" width="30" height="30">Repopad</a>
   <nav><a href="#/" data-nav="feed">Feed</a><a href="#/collect" data-nav="collect">Collect fees</a></nav>
   <a class="button" href="#/launch">Launch a coin</a>
 </header>
@@ -44,7 +44,7 @@
     <h1>Launch your repo's coin</h1>
     <form class="composer" id="composer">
       <label for="ticker">Pick a ticker</label>
-      <div class="line"><span id="lead">@ClankRepo launch</span><input id="ticker" value="FASTDB" maxlength="10" autocomplete="off" autocapitalize="characters" spellcheck="false"><span id="tail" hidden>on pons</span></div>
+      <div class="line"><span id="lead">@Repopad launch</span><input id="ticker" value="FASTDB" maxlength="10" autocomplete="off" autocapitalize="characters" spellcheck="false"><span id="tail" hidden>on pons</span></div>
       <button type="submit" id="copy">Copy</button>
       <fieldset class="where" id="where" hidden>
         <legend>Launch on</legend>
@@ -53,7 +53,7 @@
         <label><input type="radio" name="pad" value="pons"><span><b>Pons</b>Robinhood Chain</span></label>
         <label><input type="radio" name="pad" value="stonkfun"><span><b>StonkFun</b>Solana</span></label>
         <label><input type="radio" name="pad" value="pumpfun"><span><b>pump.fun</b>Solana</span></label>
-        <label><input type="radio" name="pad" value="clankrepo"><span><b>ClankRepo</b>Solana</span></label>
+        <label><input type="radio" name="pad" value="repopad"><span><b>Repopad</b>Solana</span></label>
       </fieldset>
       <details class="extras">
         <summary>Add a description or links (optional)</summary>
@@ -75,7 +75,7 @@
     <dl class="shares">
       <div><dt>70%</dt><dd>You, the repo's owner</dd></div>
       <div><dt>20%</dt><dd>Holders with 0.1% of the supply or more</dd></div>
-      <div><dt>10%</dt><dd>ClankRepo</dd></div>
+      <div><dt>10%</dt><dd>Repopad</dd></div>
     </dl>
     <p class="soft">These are shares of what's left after Clanker takes its cut.</p>
     </div>
@@ -84,7 +84,7 @@
     <div class="split two" aria-hidden="true"><i></i><i></i></div>
     <dl class="shares two">
       <div><dt>90%</dt><dd>You, the repo's owner</dd></div>
-      <div><dt>10%</dt><dd>ClankRepo</dd></div>
+      <div><dt>10%</dt><dd>Repopad</dd></div>
     </dl>
     <p class="soft">These are shares of what's left after Bankr takes 30% of the fee. Buying costs more for the first 30 seconds, and no wallet can hold more than 2% of the supply for the first 24 hours. Both slow down snipers.</p>
     </div>
@@ -93,7 +93,7 @@
     <div class="split two" aria-hidden="true"><i></i><i></i></div>
     <dl class="shares two">
       <div><dt>90%</dt><dd>You, the repo's owner</dd></div>
-      <div><dt>10%</dt><dd>ClankRepo</dd></div>
+      <div><dt>10%</dt><dd>Repopad</dd></div>
     </dl>
     <p class="soft">These are shares of what's left after Pons takes 0.3% of each trade. Pons pays fees out in batches, and its team can redirect any coin's fees to another wallet.</p>
     </div>
@@ -102,7 +102,7 @@
     <div class="split two" aria-hidden="true"><i></i><i></i></div>
     <dl class="shares two">
       <div><dt>90%</dt><dd>You, the repo's owner</dd></div>
-      <div><dt>10%</dt><dd>ClankRepo</dd></div>
+      <div><dt>10%</dt><dd>Repopad</dd></div>
     </dl>
     <p class="soft">On StonkFun each trade costs 1.25%, and 0.5% of the trade goes to the coin's creator. These are shares of that 0.5%. StonkFun sends it out itself, on its own schedule.</p>
     </div>
@@ -111,25 +111,25 @@
     <div class="split two" aria-hidden="true"><i></i><i></i></div>
     <dl class="shares two">
       <div><dt>90%</dt><dd>You, the repo's owner</dd></div>
-      <div><dt>10%</dt><dd>ClankRepo</dd></div>
+      <div><dt>10%</dt><dd>Repopad</dd></div>
     </dl>
     <p class="soft">At launch, each pump.fun trade costs 1.25%, and 0.3% of the trade goes to the coin's creator. If the coin sells out its curve and moves to PumpSwap, the creator's part rises to as much as 0.95%, then shrinks as the coin grows. These are shares of the creator's part. pump.fun sets these fees, and its team can hand a coin's future fees to a new creator.</p>
     </div>
-    <div data-pad="clankrepo" hidden>
+    <div data-pad="repopad" hidden>
     <h2>Where the 1.25% trading fee goes</h2>
     <div class="split two" aria-hidden="true"><i></i><i></i></div>
     <dl class="shares two">
       <div><dt>90%</dt><dd>You, the repo's owner</dd></div>
-      <div><dt>10%</dt><dd>ClankRepo</dd></div>
+      <div><dt>10%</dt><dd>Repopad</dd></div>
     </dl>
     <p class="soft">This is our own launchpad, and it runs on Meteora. These are shares of what's left after Meteora takes a fifth of the fee, so you earn 0.9% of every trade. The fee never changes. Once buyers have put in about 87 SOL, that money is locked for good in a Meteora pool, and you keep earning the same 0.9%.</p>
     </div>
     <h2>After you launch</h2>
     <p class="soft">Post these on your repo, like the launch command.</p>
     <dl class="commands">
-      <div><dt>@ClankRepo split @ann 20% @ben 10%</dt><dd>Shares your new fees with people who help you. Each part waits under their GitHub account until they collect it. Coins on Solana only.</dd></div>
-      <div><dt>@ClankRepo bounty 0.5 SOL</dt><dd>On an issue, sets some of your fees aside for whoever writes the merged pull request that closes it. Coins on Solana only.</dd></div>
-      <div><dt>@ClankRepo stats</dt><dd>Replies with the price, market cap and fees. Anyone can ask.</dd></div>
+      <div><dt>@Repopad split @ann 20% @ben 10%</dt><dd>Shares your new fees with people who help you. Each part waits under their GitHub account until they collect it. Coins on Solana only.</dd></div>
+      <div><dt>@Repopad bounty 0.5 SOL</dt><dd>On an issue, sets some of your fees aside for whoever writes the merged pull request that closes it. Coins on Solana only.</dd></div>
+      <div><dt>@Repopad stats</dt><dd>Replies with the price, market cap and fees. Anyone can ask.</dd></div>
     </dl>
     <h2>Which repos can launch</h2>
     <ul class="rules">

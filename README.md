@@ -1,25 +1,27 @@
-# ClankRepo
+# Repopad
 
-[![$REPO on ClankRepo](https://www.clankrepo.xyz/badge/1515626639/pons.svg)](https://www.clankrepo.xyz/#/coin/1515626639/pons)
+[![$REPO on Repopad](https://www.clankrepo.xyz/badge/1515626639/pons.svg)](https://www.clankrepo.xyz/#/coin/1515626639/pons)
 
 A repo owner posts one GitHub comment, and the bot launches the repo's coin on Clanker v5 or Bankr (Base), Pons
 (Robinhood Chain), StonkFun, pump.fun or our own launchpad (all three on Solana):
 
-    @ClankRepo launch FASTDB
-    @ClankRepo launch PXLINT Pixel Lint
-    @ClankRepo launch PXLINT Pixel Lint on bankr
-    @ClankRepo launch PXLINT Pixel Lint on pons
-    @ClankRepo launch PXLINT Pixel Lint on stonkfun
-    @ClankRepo launch PXLINT Pixel Lint on pump
-    @ClankRepo launch PXLINT Pixel Lint on clankrepo
+    @Repopad launch FASTDB
+    @Repopad launch PXLINT Pixel Lint
+    @Repopad launch PXLINT Pixel Lint on bankr
+    @Repopad launch PXLINT Pixel Lint on pons
+    @Repopad launch PXLINT Pixel Lint on stonkfun
+    @Repopad launch PXLINT Pixel Lint on pump
+    @Repopad launch PXLINT Pixel Lint on repopad
 
 After launching, on the same repo:
 
-    @ClankRepo split @ann 20% @ben 10%    # share new fees with people (coins on Solana)
-    @ClankRepo bounty 0.5 SOL             # on an issue: pay whoever fixes it (coins on Solana)
-    @ClankRepo stats                      # anyone can ask for the price, market cap and fees
+    @Repopad split @ann 20% @ben 10%    # share new fees with people (coins on Solana)
+    @Repopad bounty 0.5 SOL             # on an issue: pay whoever fixes it (coins on Solana)
+    @Repopad stats                      # anyone can ask for the price, market cap and fees
 
 No wallet is needed to launch. Fees wait on-chain under the owner's GitHub account until they sign in and add an address.
+
+Repopad was called ClankRepo until 2027. The contracts, the site's address and the on-chain notes keep that name.
 
 **Status:** live on Base at https://www.clankrepo.xyz since 2026-12-28. Pons went
 live on 2026-12-30. StonkFun went live on 2026-12-30
@@ -53,12 +55,12 @@ Coins still launch only on local forks, the bot acts in one repo, and its replie
 
 - Public, original, non-empty repos of any age, owned by a person. Organization repos aren't supported yet.
 - The command can be a comment or an issue's own text, written by the repo's owner. Edited text is refused, because anyone with write access can edit it.
-- The ClankRepo account can launch from its own repos too. The bot checks those directly, because GitHub never notifies an account about its own words.
+- The Repopad account can launch from its own repos too. The bot checks those directly, because GitHub never notifies an account about its own words.
 - One coin per repo across all launchpads, keyed by GitHub's permanent repo id. The bot enforces this, because the launchpads can't see each other. The name and ticker can't be changed.
 - A picture attached after the command (PNG, JPG, GIF or WebP, up to 2 MB and 4096 pixels a side) becomes the logo. The bot stores a copy. Without one, the owner's GitHub picture is used.
 - The owner can add a description (up to 200 characters) and links on their own lines under the command:
 
-      @ClankRepo launch FASTDB Fast DB on stonkfun
+      @Repopad launch FASTDB Fast DB on stonkfun
       description: A key-value store that fits in one file
       website: https://fastdb.dev
       x: @fastdb
@@ -104,11 +106,11 @@ Launches are limited to 3 a day per GitHub account by the bot, and to a daily to
 
 ## Bankr, on Base
 
-ClankRepo runs its own launchpad on [Bankr's contracts](https://docs.bankr.bot/token-launching/launch-sdk/overview).
+Repopad runs its own launchpad on [Bankr's contracts](https://docs.bankr.bot/token-launching/launch-sdk/overview).
 
 - `BankrRepoPad` launches every coin and holds its creator fees in a vault per repo, like the other two contracts. The bot builds
   the launch with Bankr's SDK, and the contract then checks on Bankr's ledger that the vault is the coin's only creator, or undoes it.
-- Bankr pays ClankRepo's 10% straight to the treasury's balance on its ledger, where anyone can trigger the payout.
+- Bankr pays Repopad's 10% straight to the treasury's balance on its ledger, where anyone can trigger the payout.
 - **An account's first payout address works at once**, so a stolen bot key could take the fees of accounts that haven't set one. The
   admin can add a wait of up to 7 days with `setFirstPayoutDelay`. Replacing an address always takes 3 days.
 - The launchpad only takes launches signed by the bot. Its operator, the admin, can change the terms of later coins only.
@@ -195,9 +197,9 @@ the Base contract, because the same wallet deployed both as its first transactio
     cd contracts
     PAD_OWNER=… PAD_BOT=… PAD_TREASURY=… DAILY_LIMIT=2 forge script script/DeployPons.s.sol --rpc-url https://rpc.mainnet.chain.robinhood.com
 
-ClankRepo's 10% on Pons is collected in two steps that anyone can run: `collect(repoId)`, then `payTreasury()`.
+Repopad's 10% on Pons is collected in two steps that anyone can run: `collect(repoId)`, then `payTreasury()`.
 
-BankrRepoPad on Base: `0xeAe166Ab4A15D47695709358dC2AFE13e4aF6A4e`, from block 77394759, with ClankRepo's Bankr launchpad, number 34.
+BankrRepoPad on Base: `0xeAe166Ab4A15D47695709358dC2AFE13e4aF6A4e`, from block 77394759, with Repopad's Bankr launchpad, number 34.
 Deployed and registered with:
 
     cd contracts

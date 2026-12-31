@@ -27,7 +27,7 @@ function year(shape: string, seed: number): number[] {
 }
 export function samples(now = Date.now()): FeedItem[] {
   return rows.map(([symbol, repo, description, language, stars, usd, change24h, volume24h, shape], i) => ({
-    pad: (["clanker", "bankr", "pons", "stonkfun", "pumpfun", "clankrepo"] as const)[i % 6]!, repoId: String(i + 1), accountId: String(i + 1), repo: `example/${repo}`, name: repo, symbol, fees: "0", cap: 0,
+    pad: (["clanker", "bankr", "pons", "stonkfun", "pumpfun", "repopad"] as const)[i % 6]!, repoId: String(i + 1), accountId: String(i + 1), repo: `example/${repo}`, name: repo, symbol, fees: "0", cap: 0,
     token: "0x0000000000000000000000000000000000000000", launchedAt: Math.floor(now / 1000) - (i * i * 9 + i * 5 + 1) * 3600,
     facts: { at: now, fullName: `example/${repo}`, description, language, stars, pushedAt: new Date(now - (i + 1) * 5_400_000).toISOString(), weeks: year(shape, i + 3) },
     market: { usd, change24h, volume24h }, logo: false,

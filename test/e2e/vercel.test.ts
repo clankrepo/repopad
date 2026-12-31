@@ -66,11 +66,11 @@ test("cron is private, never overlaps, and the site works across machines", { ti
   for (const n of ["fastdb", "tinyqueue", "biglens"]) assert.equal(s.gh.replies(`demo-ada/${n}`).length, 1);
   assert.equal((await cron(`Bearer ${CRON}`)).body.ran, true, "the lock was released");
 
-  assert.deepEqual(Object.keys(((await (await fetch(`${site}/api/config`)).json()) as any).pads), ["clanker", "bankr", "pons", "stonkfun", "pumpfun", "clankrepo"]);
+  assert.deepEqual(Object.keys(((await (await fetch(`${site}/api/config`)).json()) as any).pads), ["clanker", "bankr", "pons", "stonkfun", "pumpfun", "repopad"]);
   const r = await fetch(`${site}/api/coins`);
   assert.match(r.headers.get("cache-control")!, /s-maxage=10/);
   assert.equal(((await r.json()) as any[]).length, 3);
-  assert.match(await (await fetch(site)).text(), /ClankRepo/);
+  assert.match(await (await fetch(site)).text(), /Repopad/);
   const drawn = await fetch(`${site}/badge/73.svg`);
   assert.deepEqual([drawn.status, drawn.headers.get("content-type")], [200, "image/svg+xml; charset=utf-8"]);
   assert.match(await drawn.text(), /\$FASTDB.* earned/);

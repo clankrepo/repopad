@@ -7,7 +7,7 @@ type User = { id: number; login: string; type: string };
 type Thread = { id: string; repo: string; issue: number; last_read_at: string | null; unread: boolean };
 
 export class FakeGitHub {
-  bot: User = { id: 9001, login: "ClankRepo", type: "User" };
+  bot: User = { id: 9001, login: "Repopad", type: "User" };
   repos = new Map<string, Repo>();
   comments: (Comment & { repo: string; issue: number })[] = [];
   threads: Thread[] = [];

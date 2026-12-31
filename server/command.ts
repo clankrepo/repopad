@@ -1,4 +1,4 @@
-// Reads "@bot launch TICKER [Optional name] [on clankrepo | on bankr | on pons | on stonkfun | on pump]", and a picture and details added under it, out of a GitHub comment.
+// Reads "@bot launch TICKER [Optional name] [on repopad | on bankr | on pons | on stonkfun | on pump]", and a picture and details added under it, out of a GitHub comment.
 // Also "@bot split @ann 20% @ben 10%", "@bot bounty 0.5 SOL" and "@bot stats".
 
 import { readAbout, type About } from "./about.ts";
@@ -13,7 +13,7 @@ export type Command = { kind: "launch"; pad: PadId; symbol: string; name?: strin
 
 // Tickers people would mistake for the real asset.
 const RESERVED = new Set(
-  "ETH WETH BTC WBTC CBBTC USDC USDT DAI USD EUR SOL BNB BASE CLANKER GITHUB COPILOT MICROSOFT COINBASE PONS HOOD ROBINHOOD SOLANA STONK STONKFUN BANKR BNKR PUMP PUMPFUN CLANKREPO METEORA".split(" "),
+  "ETH WETH BTC WBTC CBBTC USDC USDT DAI USD EUR SOL BNB BASE CLANKER GITHUB COPILOT MICROSOFT COINBASE PONS HOOD ROBINHOOD SOLANA STONK STONKFUN BANKR BNKR PUMP PUMPFUN CLANKREPO REPOPAD METEORA".split(" "),
 );
 
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -41,10 +41,10 @@ const IMAGES = /!\[[^\[\]]*\]\(([^()\s]*)[^()]*\)|<img\b[^<>]*>/gi;
 const ASSET = /^https:\/\/github\.com\/user-attachments\/assets\/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/i;
 
 // "on pons" and the like may come first or last. Launches can't be undone, so near misses are questioned instead of becoming a name.
-const PLACE = "(clankrepo|clanker|bankr|pons|stonk|pump)(?:(?<=clankrepo)(?:\\.xyz)?|(?<=clanker)(?:\\.world)?|(?<=bankr)(?:\\.bot)?|(?<=pons)(?:family)?(?:\\.com)?|(?<=stonk)(?:[ .]?fun)?(?:\\.xyz)?|(?<=pump)(?:[ .]?fun)?)";
+const PLACE = "(repopad|clanker|bankr|pons|stonk|pump)(?:(?<=repopad)(?:\\.[a-z]+)?|(?<=clanker)(?:\\.world)?|(?<=bankr)(?:\\.bot)?|(?<=pons)(?:family)?(?:\\.com)?|(?<=stonk)(?:[ .]?fun)?(?:\\.xyz)?|(?<=pump)(?:[ .]?fun)?)";
 const PLACE_FIRST = new RegExp(`^on\\s+${PLACE}\\s+`, "i");
 const PLACE_LAST = new RegExp(`\\s+on\\s+${PLACE}[.!]?$`, "i");
-const NEAR_MISS = [new RegExp(`^${PLACE}[.!]?$`, "i"), /\bon\s+(clankrepo|clanker|bankr|pons|stonk|pump|meteora)/i, /^(on|at|with|via) \S+$/];
+const NEAR_MISS = [new RegExp(`^${PLACE}[.!]?$`, "i"), /\bon\s+(repopad|clanker|bankr|pons|stonk|pump|meteora)/i, /^(on|at|with|via) \S+$/];
 
 const OFF = /^(off|none|stop|cancel|remove)[.!]?$/i;
 export const MAX_PEOPLE = 10;
@@ -112,7 +112,7 @@ export function parseCommand(body: string, bot: string): Command | null {
     const name = rest.join(" ").replace(/^["“]|["”]$/g, "").trim();
     if (!name) return { kind: "launch", pad, symbol, ...logo };
     if (NEAR_MISS.some((x) => x.test(name))) {
-      return { kind: "invalid", reason: "I can launch on Clanker, ClankRepo's own launchpad, Bankr, Pons, StonkFun or pump.fun. Clanker is used unless you end the command with `on clankrepo`, `on bankr`, `on pons`, `on stonkfun` or `on pump`." };
+      return { kind: "invalid", reason: "I can launch on Clanker, Repopad's own launchpad, Bankr, Pons, StonkFun or pump.fun. Clanker is used unless you end the command with `on repopad`, `on bankr`, `on pons`, `on stonkfun` or `on pump`." };
     }
     if (!/^[A-Za-z0-9][A-Za-z0-9 ._-]{0,31}$/.test(name)) {
       return {
