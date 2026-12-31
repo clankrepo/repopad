@@ -6,7 +6,7 @@ import * as squads from "@sqds/multisig";
 import type { Coin } from "../server/chain.ts";
 import { solanaRpc } from "../server/solana.ts";
 
-const site = process.env.SITE_URL ?? "https://www.clankrepo.xyz";
+const site = process.env.SITE_URL ?? "https://www.repopad.dev";
 const coins = ((await (await fetch(`${site}/api/coins`)).json()) as Coin[]).filter((c) => c.waiting);
 const [what, id, pad] = process.argv.slice(2);
 if (!what) {

@@ -1,6 +1,6 @@
 # Repopad
 
-[![$REPO on Repopad](https://www.clankrepo.xyz/badge/1515626639/pons.svg)](https://www.clankrepo.xyz/#/coin/1515626639/pons)
+[![$REPO on Repopad](https://www.repopad.dev/badge/1515626639/pons.svg)](https://www.repopad.dev/#/coin/1515626639/pons)
 
 A repo owner posts one GitHub comment, and the bot launches the repo's coin on Clanker v5 or Bankr (Base), Pons
 (Robinhood Chain), StonkFun, pump.fun or our own launchpad (all three on Solana):
@@ -21,12 +21,13 @@ After launching, on the same repo:
 
 No wallet is needed to launch. Fees wait on-chain under the owner's GitHub account until they sign in and add an address.
 
-Repopad was first called ClankRepo. The contracts, the site's address and the on-chain notes keep that name.
+Repopad was first called ClankRepo. The contracts and the on-chain notes keep that name, and
+https://www.clankrepo.xyz forwards here. Keep that domain: coins launched before 2027 read their name and picture from it.
 
-**Status:** live on Base at https://www.clankrepo.xyz since 2026-12-28. Pons went
+**Status:** live on Base at https://www.repopad.dev since 2026-12-28. Pons went
 live on 2026-12-30. StonkFun went live on 2026-12-30
 with a test coin, and its first fees were collected the same day. Bankr went live on 2026-12-30 too.
-pump.fun went live on 2026-12-30 as well. Our own launchpad is built and tested, and not switched on yet. Not independently audited.
+pump.fun went live on 2026-12-30 as well. Our own launchpad opened on 2026-12-31. Not independently audited.
 
 ## Run it
 
@@ -156,13 +157,13 @@ The bot and the site run either as one long-running server (`npm start`) or on V
 
 | Setting | What it is |
 |---|---|
-| `SITE_URL` | Public address: `https://www.clankrepo.xyz`. It must match exactly, or sign-in and collecting are refused |
+| `SITE_URL` | Public address: `https://www.repopad.dev`. It must match exactly, or sign-in and collecting are refused |
 | `PAD_ADDRESS`, `BASE_RPC_URL` | The deployed contract, and one or more Base RPCs separated by commas: if one fails, the next is used |
 | `BANKR_PAD_ADDRESS`, `BANKR_LAUNCHPAD_ID` | Optional: the Bankr contract, and the number `scripts/bankr-setup.ts` printed. Setting the address switches Bankr on. It uses `BASE_RPC_URL` and the same bot wallet as Clanker. A launch uses about 7.9 million gas |
 | `PONS_PAD_ADDRESS`, `PONS_RPC_URL` | Optional: the Pons contract, and one or more Robinhood Chain RPCs. Setting the address switches Pons on |
 | `SOLANA_BOT_KEY` | Optional: the bot's Solana key file, as its list of 64 numbers. Setting it switches StonkFun and pump.fun on. Each launch costs about 0.006 SOL, and the bot refuses above 0.02. Don't change it without moving the vaults to the new key |
 | `SOLANA_ADMIN`, `SOLANA_TREASURY`, `SOLANA_RPC_URL` | Needed with it: the admin's and treasury's Solana addresses, and one or more Solana RPCs |
-| `LAUNCHPAD_CONFIG` | Optional: the address `scripts/launchpad-config.ts` printed. Setting it switches our own launchpad on. Coins remember the one they started with, so it can be replaced |
+| `LAUNCHPAD_CONFIG` | Optional: the address `scripts/launchpad-config.ts` printed, `E9YhiLHBZKqQKpsZTusSPdXK3v8hYS5665tNSfXQTn9o` on mainnet. Setting it switches our own launchpad on. Coins remember the one they started with, so it can be replaced |
 | `SOLANA_DAILY_LIMIT` | Launches a day on each Solana launchpad, 2 if not set. 0 pauses launches and still lets owners collect |
 | `BOT_PRIVATE_KEY` | The bot wallet. Never the admin wallet. It needs ETH on Base for gas and, for Pons, on Robinhood Chain: each launch costs 0.0005 ETH plus gas, and the bot refuses if Pons raises that above 0.001 |
 | `BOT_HANDLE`, `GITHUB_BOT_TOKEN` | The bot's GitHub name, and a classic token with `notifications` and `public_repo` |

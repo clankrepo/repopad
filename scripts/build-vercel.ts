@@ -33,6 +33,8 @@ writeFileSync(new URL("config.json", out), JSON.stringify({
   routes: [
     { src: "/(.*)", headers: { ...headers("https://avatars.githubusercontent.com", true), ...(preview ? { "x-robots-tag": "noindex" } : {}) }, continue: true },
     { src: "/(.*)\\.woff2", headers: { "cache-control": "public, max-age=604800" }, continue: true },
+    // the site's first address. Pages and sign-in move on; coins launched before still get their name, picture and badge from it
+    ...(preview ? [] : ["www.clankrepo.xyz", "clankrepo.xyz"].map((value) => ({ src: "/(|auth/.*)", has: [{ type: "host", value }], status: 307, headers: { location: "https://www.repopad.dev/$1" } }))),
     { handle: "filesystem" },
     { src: "/(api|auth|meta|logo|badge)/(.*)", dest: "/app" },
   ],
