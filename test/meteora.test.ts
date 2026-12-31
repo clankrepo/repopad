@@ -140,6 +140,7 @@ test("on real Solana programs: launch on our own launchpad, trade, collect, sell
   await trade(8_000_000_000n);
   await pad.pay("81");
   assert.ok(have(ada) - was - both >= 71_999_990n);
-  assert.equal(have({ publicKey: vault }) - RESERVE < 5n, true);
-  assert.deepEqual([(await fresh()).fees, (await fresh()).waiting], ["0", undefined]);
+  const left = have({ publicKey: vault }) - RESERVE - 45_000_000n;
+  assert.ok(left >= 0n && left < 5n, `all that stays is bob's part: ${left}`);
+  assert.deepEqual([(await fresh()).due, (await fresh()).waiting], [{ 600: "45000000" }, undefined]);
 });
