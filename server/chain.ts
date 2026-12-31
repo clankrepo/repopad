@@ -7,6 +7,7 @@ import { base, robinhood } from "viem/chains";
 import { createLaunchClient, percentToPips } from "@bankr/launch-sdk";
 import { padAuthorizer } from "@bankr/launch-sdk/server";
 import { bankrFactoryAbi, bankrPadAbi, factoryAbi, padAbi, ponsFactoryAbi, ponsPadAbi } from "./abi.ts";
+import type { Bounty, Person } from "./book.ts";
 import { mineSalt } from "./mine.ts";
 import { brief } from "./log.ts";
 import type { PadId } from "./pads.ts";
@@ -22,9 +23,32 @@ export type Coin = {
   /** Market value of the whole supply in the network's own coin, read from the pool. */
   cap: number;
   /** A withdrawal that has been asked for but not sent yet. */
-  waiting?: { amount: string; to: string; readyAt: number; multisig?: string; index?: string };
+  waiting?: { who: string; amount: string; to: string; readyAt: number; multisig?: string; index?: string };
+  /** Everything nobody has collected yet, after ClankRepo's part. The same as `fees` if that isn't set. */
+  uncollected?: string;
+  /** What each GitHub account can collect, by id. Not set where only the owner can. */
+  due?: Record<string, string>;
+  /** Who the owner shares new fees with. */
+  split?: Person[];
+  bounties?: { issue: number; amount: string }[];
 };
 export type Payout = { current: string | null; pending: string | null; readyAt: number };
+
+/** Shares and bounties, paid from one coin's fees. Amounts are in the coin's smallest unit. */
+export type Fund = {
+  /** The account that launched this repo's coin here. */
+  ownerOf(repoId: number): Promise<number | null>;
+  split(repoId: number, people: Person[]): Promise<void>;
+  /** Sets money aside from what the owner could collect. Asking again for the same comment changes nothing. */
+  reserve(repoId: number, issue: number, amount: bigint, by: { node: string; comment: number }): Promise<{ ok: true } | { ok: false; has?: string; short?: string }>;
+  /** Gives it back to the owner. null if there's nothing to cancel. */
+  cancel(repoId: number, issue: number): Promise<string | null>;
+  /** Without a person it goes back to the owner. */
+  award(repoId: number, issue: number, to: { id: number; login: string; pr: number } | null): Promise<void>;
+  lost(repoId: number, issue: number, gone: boolean): Promise<void>;
+  announced(repoId: number, issue: number): Promise<void>;
+  bounties(): Promise<(Bounty & { repoId: number; issue: number; repo: string; owner: number })[]>;
+};
 
 /** What the bot and the site need from a launchpad, whichever network it's on. */
 export interface Pad {
@@ -39,7 +63,9 @@ export interface Pad {
   /** The address written properly, or null if fees can't be sent there. */
   walletAddress(text: string): Promise<string | null>;
   requestPayout(accountId: number, to: string): Promise<void>;
-  pay(repoId: string): Promise<void>;
+  pay(repoId: string, who?: number): Promise<void>;
+  /** Only launchpads where our server divides the fees can share them. */
+  readonly fund?: Fund;
   planned?(repoId: string): Promise<Pick<Coin, "repoId" | "accountId" | "repo" | "name" | "symbol"> & { description?: string } | null>;
   settle?(): Promise<void>;
 }

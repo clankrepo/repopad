@@ -21,7 +21,7 @@ before(async () => {
   server = createServer((req, res) => {
     const path = new URL(req.url!, "http://x").pathname;
     const file = new URL("static" + (path === "/" ? "/index.html" : path), OUT);
-    if (!/^\/(api|auth|meta)\//.test(path)) {
+    if (!/^\/(api|auth|meta|badge)\//.test(path)) {
       res.writeHead(existsSync(file) ? 200 : 404);
       return res.end(existsSync(file) ? readFileSync(file) : "");
     }
@@ -71,6 +71,12 @@ test("cron is private, never overlaps, and the site works across machines", { ti
   assert.match(r.headers.get("cache-control")!, /s-maxage=10/);
   assert.equal(((await r.json()) as any[]).length, 3);
   assert.match(await (await fetch(site)).text(), /ClankRepo/);
+  const drawn = await fetch(`${site}/badge/73.svg`);
+  assert.deepEqual([drawn.status, drawn.headers.get("content-type")], [200, "image/svg+xml; charset=utf-8"]);
+  assert.match(await drawn.text(), /\$FASTDB.* earned/);
+  const page = (await (await fetch(`${site}/api/coin/73/clanker`)).json()) as any;
+  assert.deepEqual([page.commits[0].title, page.releases.length, page.history], ["Fix the build", 1, []]);
+  for (const p of ["/badge/9.svg", "/badge/73/pons.svg", "/api/coin/73/pons"]) assert.equal((await fetch(site + p)).status, 404, p);
 
   // sign-in starts on one machine and finishes on the other
   s.gh.signedIn = ada;

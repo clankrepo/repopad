@@ -36,6 +36,12 @@ type Notification = {
   repository: { full_name: string; private: boolean };
 };
 
+/** What a pull request did to an issue. */
+export type Closed = { repoId: number; open: boolean; by: { number: number; author: { id: number; login: string } | null } | null };
+export type News = { releases: { name: string; at: string; url: string }[]; commits: { title: string; at: string; url: string; by: string }[] };
+const PR = "number merged repository{databaseId} author{login ... on User{databaseId}}";
+type Pull = { number?: number; merged?: boolean; repository?: { databaseId: number }; author?: { login: string; databaseId?: number } | null };
+
 const REPO = /^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/;
 
 export class GitHubError extends Error {
@@ -120,6 +126,45 @@ export class GitHub {
   async opening(repo: string, issue: number): Promise<Comment> {
     const i = await this.withEdits(await this.call<Comment>("GET", `/repos/${repo}/issues/${issue}`));
     return { ...i, id: -i.id };
+  }
+  issue = (repo: string, n: number) => this.call<{ node_id: string; state: string; pull_request?: unknown }>("GET", `/repos/${repo}/issues/${n}`);
+  /** A person's account, or null if there's none with that name. */
+  async person(login: string): Promise<{ id: number; login: string } | null> {
+    try {
+      const u = await this.call<{ id: number; login: string; type: string }>("GET", `/users/${encodeURIComponent(login)}`);
+      return u.type === "User" ? { id: u.id, login: u.login } : null;
+    } catch (e) {
+      if (e instanceof GitHubError && e.status === 404) return null;
+      throw e;
+    }
+  }
+  private async ask<T>(query: string, variables: object): Promise<T | null> {
+    const g = await this.call<{ data?: T | null; errors?: { type?: string }[] }>("POST", "/graphql", { query, variables });
+    if (g.errors?.some((e) => e.type !== "NOT_FOUND")) throw new Error("GitHub couldn't answer a question");
+    return g.errors ? null : g.data ?? null;
+  }
+  /** Whether an issue is closed, and by which merged pull request. null if it's gone or can't be seen. */
+  async closed(node: string): Promise<Closed | null> {
+    const d = await this.ask<{ node: { state: string; repository: { databaseId: number }; timelineItems: { nodes: ({ closer: (Pull & { associatedPullRequests?: { nodes: Pull[] } }) | null } | null)[] } } | null }>(
+      `query($id:ID!){node(id:$id){... on Issue{state repository{databaseId} timelineItems(last:1,itemTypes:[CLOSED_EVENT]){nodes{... on ClosedEvent{closer{... on PullRequest{${PR}} ... on Commit{associatedPullRequests(first:5){nodes{${PR}}}}}}}}}}}`, { id: node });
+    if (!d?.node?.repository) return null;
+    const repoId = d.node.repository.databaseId, open = d.node.state !== "CLOSED", closer = d.node.timelineItems.nodes[0]?.closer;
+    const pr = [closer, ...(closer?.associatedPullRequests?.nodes ?? [])].find((p) => p?.merged && p.repository?.databaseId === repoId);
+    const a = pr?.author;
+    return { repoId, open, by: open || !pr ? null : { number: pr.number!, author: a?.databaseId ? { id: a.databaseId, login: a.login } : null } };
+  }
+  /** The newest releases, and commits on the main branch. */
+  async news(repo: string): Promise<News | null> {
+    const [owner, name] = repo.split("/");
+    const d = await this.ask<{ repository: any }>(
+      "query($owner:String!,$name:String!){repository(owner:$owner,name:$name){releases(first:10,orderBy:{field:CREATED_AT,direction:DESC}){nodes{name tagName publishedAt isDraft url}} defaultBranchRef{target{... on Commit{history(first:30){nodes{messageHeadline committedDate url author{name user{login}}}}}}}}}",
+      { owner, name });
+    if (!d?.repository) return null;
+    const cut = (x: unknown, n: number) => String(x ?? "").slice(0, n);
+    return {
+      releases: d.repository.releases.nodes.filter((r: any) => !r.isDraft && r.publishedAt).slice(0, 5).map((r: any) => ({ name: cut(r.name || r.tagName, 80), at: r.publishedAt, url: r.url })),
+      commits: (d.repository.defaultBranchRef?.target?.history?.nodes ?? []).map((c: any) => ({ title: cut(c.messageHeadline, 120), at: c.committedDate, url: c.url, by: cut(c.author?.user?.login ?? c.author?.name, 40) })),
+    };
   }
   repo = (repo: string) => this.call<Repo>("GET", `/repos/${repo}`);
   /** GitHub's `size` can say 0 for a repo that has files, so ask for a commit. An empty repo answers 409. */

@@ -7,7 +7,8 @@ import {
   ComputeBudgetProgram, Connection, Keypair, PublicKey, SystemProgram, TransactionInstruction, TransactionMessage, VersionedTransaction,
   type AccountInfo,
 } from "@solana/web3.js";
-import type { Coin, LaunchOrder, Pad, Payout } from "./chain.ts";
+import { absorb, add, blank, due, held, ownerShare, reconcile, taken, type Book, type Bounty, type Person } from "./book.ts";
+import type { Coin, Fund, LaunchOrder, Pad, Payout } from "./chain.ts";
 import { brief } from "./log.ts";
 import { PADS, type PadId } from "./pads.ts";
 import type { Store } from "./store.ts";
@@ -20,14 +21,18 @@ const WAIT = 0;
 export const RESERVE = 890_880n;
 /** A launch costs about 0.005 SOL. Above this, stop instead of spending quietly. */
 const MAX_LAUNCH_COST = 20_000_000;
-const PLATFORM_BPS = 1_000n;
+/** An issue GitHub hasn't shown us for this long gives its bounty back. */
+const LOST = 7 * DAY;
 const MEMO = new PublicKey("MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr");
 const { Permission, Permissions } = squads.types;
 
 type Row = { accountId: string; repo: string; name: string; symbol: string; at: number; mint: string; multisig: string; description?: string };
 type Wallet = { current: string | null; pending: string | null; readyAt: number };
-type Waiting = { index: bigint; total: bigint; amount: bigint; to: string; readyAt: number };
-type Live = { repoId: string; row: Row; multisig: PublicKey; vault: PublicKey; balance: bigint; cap: number; nextIndex: bigint; timeLock: number; waiting: Waiting | null } & Earned;
+type Live = { repoId: string; row: Row; multisig: PublicKey; vault: PublicKey; nextIndex: bigint; timeLock: number; book: Book;
+  /** What the vault could pay out now, beyond the SOL it always keeps. */
+  inVault: bigint;
+  /** When a withdrawal that is on its way can be sent. */
+  readyAt: number } & Earned;
 /** What a launchpad's own accounts say about a coin. */
 export type Earned = {
   /** Market value of the whole supply, in SOL. */
@@ -39,7 +44,7 @@ export type SolanaOptions = { admin: PublicKey; treasury: PublicKey; dailyLimit:
 
 const now = () => Math.floor(Date.now() / 1000);
 const key = (s: string) => new PublicKey(s);
-export const ownerShare = (total: bigint) => total - (total * PLATFORM_BPS) / 10_000n;
+export { ownerShare };
 
 /** Tries each address in turn. */
 export function solanaRpc(urls: string): Connection {
@@ -86,9 +91,14 @@ export abstract class SolanaPad implements Pad {
   private rows = async (): Promise<Record<string, Row>> => JSON.parse((await this.store.read(`${this.id}:coins`)) ?? "{}");
   private wallets = async (): Promise<Record<string, Wallet>> => JSON.parse((await this.store.read(`${this.id}:wallets`)) ?? "{}");
 
+  private books = async (): Promise<Record<string, Book>> => JSON.parse((await this.store.read(`${this.id}:books`)) ?? "{}");
+  private async save(repoId: string, book: Book) {
+    await this.store.write(`${this.id}:books`, JSON.stringify({ ...(await this.books()), [repoId]: book }));
+  }
+
   private inTurn<T>(job: () => Promise<T>): Promise<T> {
     const locked = async () => {
-      const release = await this.store.lock("wallet:solana", 240_000, 60_000);
+      const release = await this.store.lock("wallet:solana", 330_000, 60_000);
       if (!release) throw new Error("the wallet is busy");
       try { return await job(); } finally { this.cache = null; await release(); }
     };
@@ -102,12 +112,12 @@ export abstract class SolanaPad implements Pad {
     Keypair.fromSeed(createHmac("sha256", this.bot.secretKey.slice(0, 32)).update(`${this.label} ${what} ${repoId}`).digest());
 
   // ---------------------------------------------------------------- Solana
-  private async accounts(keys: PublicKey[]): Promise<(AccountInfo<Buffer> | null)[]> {
+  private async accounts(keys: PublicKey[], minContextSlot?: number): Promise<(AccountInfo<Buffer> | null)[]> {
     const parts = Array.from({ length: Math.ceil(keys.length / 100) }, (_, i) => keys.slice(i * 100, i * 100 + 100));
-    return (await Promise.all(parts.map((p) => this.rpc.getMultipleAccountsInfo(p)))).flat();
+    return (await Promise.all(parts.map((p) => this.rpc.getMultipleAccountsInfo(p, { commitment: "confirmed", ...(minContextSlot ? { minContextSlot } : {}) })))).flat();
   }
 
-  private async send(instructions: TransactionInstruction[], signers: Keypair[], units: number, maxCost?: number) {
+  private async send(instructions: TransactionInstruction[], signers: Keypair[], units: number, maxCost?: number): Promise<number> {
     const { blockhash, lastValidBlockHeight } = await this.rpc.getLatestBlockhash();
     const tx = new VersionedTransaction(new TransactionMessage({
       payerKey: this.bot.publicKey, recentBlockhash: blockhash,
@@ -129,7 +139,7 @@ export abstract class SolanaPad implements Pad {
       await new Promise((r) => setTimeout(r, 1_000));
       const s = (await this.rpc.getSignatureStatuses([signature])).value[0];
       if (s?.err) throw new Error(`transaction ${signature} failed`);
-      if (s?.confirmationStatus === "confirmed" || s?.confirmationStatus === "finalized") return;
+      if (s?.confirmationStatus === "confirmed" || s?.confirmationStatus === "finalized") return s.slot ?? 0;
       if (n % 3 === 2) {
         if ((await this.rpc.getBlockHeight()) > lastValidBlockHeight) throw new Error(`transaction ${signature} expired`);
         await this.rpc.sendRawTransaction(raw, { skipPreflight: true }).catch(() => {}); // nodes may drop it
@@ -137,51 +147,71 @@ export abstract class SolanaPad implements Pad {
     }
   }
 
-  /** Coins that exist on Solana, with what's in their vaults and any withdrawal on its way. */
+  /** Coins that exist on Solana, with what's in their vaults and who it belongs to. */
   private async live(only?: string): Promise<Live[]> {
-    const rows = Object.entries(await this.rows()).filter(([id]) => !only || id === only);
-    const at = rows.map(([, r]) => {
-      const mint = key(r.mint), multisigPda = key(r.multisig);
+    const [all, books] = await Promise.all([this.rows(), this.books()]);
+    const at = Object.entries(all).filter(([id]) => !only || id === only).map(([repoId, row]) => {
+      const mint = key(row.mint), multisigPda = key(row.multisig), book = books[repoId] ?? blank();
       const vault = squads.getVaultPda({ multisigPda, index: 0 })[0];
-      return { mint, multisigPda, vault, payer: this.bot.publicKey, watched: this.watched(mint, vault) };
+      // read together with the balance: a withdrawal must never look sent in one and unsent in the other
+      const proposal = squads.getProposalPda({ multisigPda, transactionIndex: BigInt(book.paying?.index ?? 0) })[0];
+      return { repoId, row, book, mint, multisigPda, vault, payer: this.bot.publicKey, keys: [mint, vault, multisigPda, proposal, ...this.watched(mint, vault)] };
     });
-    const got = await this.accounts(at.flatMap((a) => [a.mint, a.vault, a.multisigPda, ...a.watched]));
-    const coins = rows.flatMap(([repoId, row], n) => {
-      const each = 3 + at[n]!.watched.length, [mint, vault, ms, ...theirs] = got.slice(n * each, n * each + each);
+    const got = await this.accounts(at.flatMap((a) => a.keys), only && at[0] ? at[0].book.slot : undefined);
+    let from = 0;
+    return at.flatMap((a): Live[] => {
+      const [mint, vault, ms, proposal, ...theirs] = got.slice(from, from += a.keys.length);
       if (!mint || !ms) return [];
-      const m = squads.accounts.Multisig.fromAccountInfo(ms)[0];
+      const m = squads.accounts.Multisig.fromAccountInfo(ms)[0], index = BigInt(m.transactionIndex.toString());
+      const status = proposal && squads.accounts.Proposal.fromAccountInfo(proposal)[0].status, t = squads.types;
+      const state = !status ? "none" : t.isProposalStatusApproved(status) ? "approved" : t.isProposalStatusExecuted(status) ? "executed" : "stopped";
+      const inVault = BigInt(vault?.lamports ?? 0) - RESERVE;
       return [{
-        repoId, row, multisig: at[n]!.multisigPda, vault: at[n]!.vault, balance: BigInt(vault?.lamports ?? 0), ...this.earned(theirs, at[n]!),
-        index: BigInt(m.transactionIndex.toString()), timeLock: m.timeLock,
+        repoId: a.repoId, row: a.row, multisig: a.multisigPda, vault: a.vault, nextIndex: index + 1n, timeLock: m.timeLock, ...this.earned(theirs, a),
+        inVault: inVault > 0n ? inVault : 0n, book: reconcile(a.book, index, state, now()),
+        readyAt: status && t.isProposalStatusApproved(status) ? Number(status.timestamp) + m.timeLock : now(),
       }];
     });
-    // only the newest withdrawal of a coin can still be waiting: a new one isn't started before the last has ended
-    const asked = coins.filter((c) => c.index > 0n);
-    const found = await this.accounts(asked.flatMap((c) => [
-      squads.getProposalPda({ multisigPda: c.multisig, transactionIndex: c.index })[0], squads.getTransactionPda({ multisigPda: c.multisig, index: c.index })[0],
-    ]));
-    const waiting = new Map<string, Waiting>();
-    asked.forEach((c, n) => {
-      const [p, t] = found.slice(n * 2, n * 2 + 2);
-      if (!p || !t) return;
-      const { status } = squads.accounts.Proposal.fromAccountInfo(p)[0];
-      if (!squads.types.isProposalStatusApproved(status)) return;
-      const { message } = squads.accounts.VaultTransaction.fromAccountInfo(t)[0];
-      const sent = message.instructions.map((x) => ({ to: message.accountKeys[x.accountIndexes[1]!]!.toBase58(), amount: Buffer.from(x.data).readBigUInt64LE(4) }));
-      waiting.set(c.repoId, { index: c.index, total: sent.reduce((a, s) => a + s.amount, 0n), amount: sent[0]!.amount, to: sent[0]!.to, readyAt: Number(status.timestamp) + c.timeLock });
-    });
-    return coins.map(({ index, ...c }) => ({ ...c, nextIndex: index + 1n, waiting: waiting.get(c.repoId) ?? null }));
   }
 
-  private free = (c: Live) => { const n = c.balance - RESERVE - (c.waiting?.total ?? 0n); return n > 0n ? n : 0n; };
+  /** One coin, for a change to its book. Waits for a node that has seen our last transaction. */
+  private async one(repoId: string): Promise<Live> {
+    for (let n = 0; ; n++) {
+      try {
+        const [c] = await this.live(repoId);
+        if (!c) throw new Error("no such coin");
+        return c;
+      } catch (e) {
+        if (n >= 8 || !/minimum context slot/i.test(String((e as Error).message))) throw e;
+        await new Promise((r) => setTimeout(r, 1_000));
+      }
+    }
+  }
+  /** One coin with all its fees brought into the vault and written in its book. The caller saves the book. */
+  private async counted(repoId: string): Promise<Live> {
+    let c = await this.one(repoId);
+    if (c.owed) {
+      await this.save(repoId, { ...c.book, slot: await this.send(c.bring(), [], 400_000) || c.book.slot });
+      c = await this.one(repoId);
+    }
+    absorb(c.book, c.row.accountId, c.inVault);
+    return c;
+  }
+  private dueOf = (c: Live) => due(c.book, c.row.accountId, c.inVault - taken(c.book) + c.owed);
 
   // ---------------------------------------------------------------- the same questions every launchpad answers
   private async readCoins(): Promise<Coin[]> {
-    return (await this.live()).map((c): Coin => ({
-      pad: this.id, repoId: c.repoId, accountId: c.row.accountId, repo: c.row.repo, token: c.row.mint, launchedAt: c.row.at,
-      name: c.row.name, symbol: c.row.symbol, fees: String(ownerShare(this.free(c) + c.owed)), cap: c.cap,
-      ...(c.waiting ? { waiting: { amount: String(c.waiting.amount), to: c.waiting.to, readyAt: c.waiting.readyAt, multisig: c.row.multisig, index: String(c.waiting.index) } } : {}),
-    })).sort((a, b) => b.launchedAt - a.launchedAt);
+    return (await this.live()).map((c): Coin => {
+      const { book } = c, p = book.paying, owed = this.dueOf(c);
+      return {
+        pad: this.id, repoId: c.repoId, accountId: c.row.accountId, repo: c.row.repo, token: c.row.mint, launchedAt: c.row.at,
+        name: c.row.name, symbol: c.row.symbol, fees: owed[c.row.accountId] ?? "0", cap: c.cap, due: owed,
+        uncollected: String(Object.values(owed).reduce((a, x) => a + BigInt(x), held(book))),
+        ...(book.split.length ? { split: book.split } : {}),
+        ...(held(book) ? { bounties: Object.entries(book.bounties).filter(([, b]) => !b.to).map(([issue, b]) => ({ issue: Number(issue), amount: b.amount })) } : {}),
+        ...(p ? { waiting: { who: p.who, amount: p.amount, to: p.to, readyAt: c.readyAt, multisig: c.row.multisig, index: p.index } } : {}),
+      };
+    }).sort((a, b) => b.launchedAt - a.launchedAt);
   }
   coins(): Promise<Coin[]> {
     if (!this.cache || Date.now() - this.cache.at > 10_000) {
@@ -268,53 +298,117 @@ export abstract class SolanaPad implements Pad {
 
   private async finish(multisigPda: PublicKey, transactionIndex: bigint) {
     const { instruction } = await squads.instructions.vaultTransactionExecute({ connection: this.rpc, multisigPda, transactionIndex, member: this.bot.publicKey });
-    await this.send([
+    return this.send([
       instruction,
       // gives the bot back what the two records cost
       squads.instructions.vaultTransactionAccountsClose({ multisigPda, rentCollector: this.bot.publicKey, transactionIndex }),
     ], [], 200_000);
   }
 
-  /** Withdraws everything a coin has earned. If its vault has a wait, or sending fails, `settle` finishes it later. */
-  pay(repoId: string): Promise<void> {
+  private async paid(repoId: string, book: Book, slot: number) {
+    const { paying: _, ...rest } = book;
+    await this.save(repoId, { ...rest, slot: slot || rest.slot });
+  }
+
+  /** Withdraws all that `who`, or the owner, has in a coin. If its vault has a wait, or sending fails, `settle` finishes it later. */
+  pay(repoId: string, who?: number): Promise<void> {
     return this.inTurn(async () => {
-      let [c] = await this.live(repoId);
-      if (!c) throw new Error("no such coin");
-      const { current } = await this.payoutOf(Number(c.row.accountId));
-      if (!current || c.waiting || ownerShare(this.free(c) + c.owed) < BigInt(PADS[this.id].min!)) throw new Error("nothing to withdraw");
-      if (c.owed) {
-        const had = c.balance;
-        await this.send(c.bring(), [], 400_000);
-        for (let n = 0; c!.balance <= had; n++) { // the next node asked may be a moment behind
-          if (n) await new Promise((r) => setTimeout(r, 1_000));
-          if (n > 10) throw new Error("the fees were brought in, but can't be seen yet");
-          [c] = await this.live(repoId);
-        }
-      }
-      const total = this.free(c!), mine = ownerShare(total);
-      const { vault, multisig: multisigPda, nextIndex: transactionIndex } = c!, member = this.bot.publicKey;
-      const { blockhash } = await this.rpc.getLatestBlockhash();
+      const before = await this.one(repoId), me = String(who ?? before.row.accountId), { current } = await this.payoutOf(Number(me));
+      if (!current || before.book.paying || BigInt(this.dueOf(before)[me] ?? 0) < BigInt(PADS[this.id].min!)) throw new Error("nothing to withdraw");
+      const { book, inVault, vault, multisig: multisigPda, nextIndex: transactionIndex, timeLock } = await this.counted(repoId);
+      const mine = BigInt(book.credits[me] ?? 0);
+      // the treasury may be an empty account, which can't receive less than this
+      const cut = BigInt(book.cut) >= RESERVE ? BigInt(book.cut) : 0n;
+      if (mine < RESERVE || mine + cut > inVault) throw new Error("the vault holds less than its book says");
+      add(book, me, -mine);
+      book.cut = String(BigInt(book.cut) - cut);
+      book.paying = { index: String(transactionIndex), who: me, to: current, amount: String(mine), cut: String(cut), at: now() };
+      // written first: if this machine stops halfway, `reconcile` finds out on Solana what happened
+      await this.save(repoId, book);
+
+      const member = this.bot.publicKey, { blockhash } = await this.rpc.getLatestBlockhash();
       const pays = (to: PublicKey, lamports: bigint) => SystemProgram.transfer({ fromPubkey: vault, toPubkey: to, lamports });
-      await this.send([
+      book.slot = await this.send([
         squads.instructions.vaultTransactionCreate({
           multisigPda, transactionIndex, creator: member, vaultIndex: 0, ephemeralSigners: 0,
-          transactionMessage: new TransactionMessage({ payerKey: vault, recentBlockhash: blockhash, instructions: [pays(key(current), mine), pays(this.o.treasury, total - mine)] }),
+          transactionMessage: new TransactionMessage({ payerKey: vault, recentBlockhash: blockhash, instructions: [pays(key(current), mine), ...(cut ? [pays(this.o.treasury, cut)] : [])] }),
         }),
         squads.instructions.proposalCreate({ multisigPda, transactionIndex, creator: member }),
         squads.instructions.proposalApprove({ multisigPda, transactionIndex, member }),
-      ], [], 200_000);
-      if (c!.timeLock) return;
-      await this.finish(multisigPda, transactionIndex).catch((e) => console.error(`${this.id} withdrawal for ${repoId}, will try again:`, brief(e)));
+      ], [], 200_000) || book.slot;
+      await this.save(repoId, book);
+      if (timeLock) return;
+      try {
+        await this.paid(repoId, book, await this.finish(multisigPda, transactionIndex));
+      } catch (e) { console.error(`${this.id} withdrawal for ${repoId}, will try again:`, brief(e)); }
     });
   }
 
   /** Sends every withdrawal whose wait is over. */
   settle(): Promise<void> {
     return this.inTurn(async () => {
-      for (const { repoId, multisig: multisigPda, waiting } of await this.live()) {
-        if (!waiting || waiting.readyAt + 30 > now()) continue;
-        await this.finish(multisigPda, waiting.index).catch((e) => console.error(`${this.id} withdrawal for ${repoId}:`, brief(e)));
+      for (const { repoId, multisig, book, readyAt, nextIndex } of await this.live()) {
+        const p = book.paying;
+        if (!p || BigInt(p.index) >= nextIndex || readyAt + 30 > now()) continue;
+        await this.finish(multisig, BigInt(p.index)).then((slot) => this.paid(repoId, book, slot)).catch((e) => console.error(`${this.id} withdrawal for ${repoId}:`, brief(e)));
       }
     });
   }
+
+  // ---------------------------------------------------------------- sharing fees with other people
+  private change = <T>(repoId: number, job: (c: Live) => T): Promise<T> => this.inTurn(async () => {
+    const c = await this.counted(String(repoId)), out = job(c);
+    await this.save(c.repoId, c.book);
+    return out;
+  });
+  readonly fund: Fund = {
+    ownerOf: async (repoId) => {
+      const row = (await this.rows())[repoId];
+      return row && (await this.isLaunched(repoId)) ? Number(row.accountId) : null;
+    },
+    // fees earned until now are divided the old way first
+    split: (repoId, people: Person[]) => this.change(repoId, ({ book }) => { book.split = people; }),
+    reserve: (repoId, issue, amount, by) => this.change(repoId, ({ book, row }) => {
+      const has = book.bounties[issue];
+      if (has) return has.comment === by.comment ? { ok: true } : { ok: false, has: has.amount };
+      const mine = BigInt(book.credits[row.accountId] ?? 0);
+      if (mine < amount) return { ok: false, short: String(mine) };
+      add(book, row.accountId, -amount);
+      book.bounties[issue] = { ...by, amount: String(amount), at: now() };
+      return { ok: true };
+    }),
+    cancel: (repoId, issue) => this.inTurn(async () => {
+      const { book, row } = await this.one(String(repoId)), b = book.bounties[issue];
+      if (!b || b.to) return null;
+      add(book, row.accountId, BigInt(b.amount));
+      delete book.bounties[issue];
+      await this.save(String(repoId), book);
+      return b.amount;
+    }),
+    award: (repoId, issue, to) => this.edit(repoId, issue, (b, book, owner) => {
+      if (b.to) return;
+      add(book, to?.id ?? owner, BigInt(b.amount));
+      b.to = to ? { login: to.login, pr: to.pr } : "owner";
+    }),
+    lost: (repoId, issue, gone) => this.edit(repoId, issue, (b, book, owner) => {
+      if (b.to) return;
+      if (!gone) delete b.lostSince;
+      else if (now() - (b.lostSince ??= now()) > LOST) {
+        add(book, owner, BigInt(b.amount));
+        delete book.bounties[issue];
+      }
+    }),
+    announced: (repoId, issue) => this.edit(repoId, issue, (b, book) => { if (b.to) delete book.bounties[issue]; }),
+    bounties: async () => {
+      const [books, rows] = await Promise.all([this.books(), this.rows()]);
+      return Object.entries(books).flatMap(([repoId, b]) => Object.entries(b.bounties).map(([issue, x]) => ({ ...x, repoId: Number(repoId), issue: Number(issue), repo: rows[repoId]!.repo, owner: Number(rows[repoId]!.accountId) })));
+    },
+  };
+  /** A bounty's money is already set aside, so this only moves it inside the book. */
+  private edit = (repoId: number, issue: number, job: (b: Bounty, book: Book, owner: string) => void): Promise<void> => this.inTurn(async () => {
+    const book = (await this.books())[repoId], row = (await this.rows())[repoId], b = book?.bounties[issue];
+    if (!book || !row || !b) return;
+    job(b, book, row.accountId);
+    await this.save(String(repoId), book);
+  });
 }

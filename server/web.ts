@@ -2,10 +2,13 @@ import { createHash, randomBytes } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { savedAbout } from "./about.ts";
+import { drawBadge } from "./badge.ts";
+import type { Coin } from "./chain.ts";
 import type { Feed } from "./feed.ts";
 import { brief } from "./log.ts";
 import type { Launchpads } from "./launchpads.ts";
 import { describe, PADS } from "./pads.ts";
+import type { Prices } from "./prices.ts";
 import { open, seal } from "./session.ts";
 import type { Logos } from "./logo.ts";
 import type { Store } from "./store.ts";
@@ -15,6 +18,9 @@ export type WebConfig = {
   oauth: { clientId: string; clientSecret: string; web: string; api: string };
 };
 type User = { id: number; login: string };
+
+/** Whether this account launched the coin, or gets a share of it. */
+const has = (c: Coin, id: number) => c.accountId === String(id) || !!c.due?.[id] || !!c.split?.some((p) => p.id === id) || c.waiting?.who === String(id);
 
 /** Public data: a CDN may answer for 10 seconds, so traffic doesn't turn into RPC calls. */
 const SHARED = "public, max-age=0, s-maxage=10";
@@ -40,7 +46,7 @@ class Refuse extends Error {
   constructor(status: number, message: string) { super(message); this.status = status; }
 }
 
-export function handler(chain: Launchpads, feed: Feed, store: Store, logos: Logos, cfg: WebConfig) {
+export function handler(chain: Launchpads, feed: Feed, store: Store, logos: Logos, prices: Prices, cfg: WebConfig) {
   const secure = cfg.site.startsWith("https:");
   const prefix = secure ? "__Host-" : "";
   const cookie = (name: string, value: string, maxAge: number) =>
@@ -115,6 +121,24 @@ export function handler(chain: Launchpads, feed: Feed, store: Store, logos: Logo
     if (at === "GET /api/config") return json({ handle: cfg.handle, avatars: cfg.avatars, pads: Object.fromEntries(chain.all.map((c) => [c.id, PADS[c.id]])) });
     if (at === "GET /api/coins") return json(await feed.list(), SHARED);
 
+    const one = /^GET \/api\/coin\/(\d{1,15})\/([a-z]{1,12})$/.exec(at);
+    if (one) {
+      const c = (await feed.list()).find((x) => x.repoId === one[1] && x.pad === one[2]);
+      if (!c) throw new Refuse(404, "No coin for this repo.");
+      const [news, history, earned] = await Promise.all([feed.news(c.repoId), prices.history(c.pad, c.repoId, c.market?.pool, c.launchedAt), feed.earned(c)]);
+      return json({ ...news, history, earned }, SHARED);
+    }
+
+    const badge = /^GET \/badge\/(\d{1,15})(?:\/([a-z]{1,12}))?\.svg$/.exec(at);
+    if (badge) {
+      const these = (await feed.list()).filter((x) => x.repoId === badge[1] && (!badge[2] || x.pad === badge[2]));
+      const c = these.find((x) => !x.hidden) ?? these[0];
+      if (!c) throw new Refuse(404, "No coin for this repo.");
+      // GitHub's picture proxy keeps it as long as this says
+      res.writeHead(200, { "content-type": "image/svg+xml; charset=utf-8", "cache-control": "public, max-age=300, s-maxage=60" });
+      return res.end(drawBadge(c, await feed.earned(c)));
+    }
+
     const meta = /^GET \/meta\/(\d{1,15})$/.exec(at);
     if (meta) {
       const these = (await chain.coins(true)).filter((x) => x.repoId === meta[1]);
@@ -177,7 +201,7 @@ export function handler(chain: Launchpads, feed: Feed, store: Store, logos: Logo
         Promise.all(chain.all.map(async (c) => {
           try {
             const [coins, payout] = await Promise.all([c.coins(), c.payoutOf(u.id)]);
-            return { pad: c.id, payout, coins: coins.filter((x) => x.accountId === String(u.id)) };
+            return { pad: c.id, payout, coins: coins.filter((x) => has(x, u.id)).map(({ due, ...x }) => ({ ...x, fees: due ? due[u.id] ?? "0" : x.fees, own: x.accountId === String(u.id) })) };
           } catch (e) {
             console.error(`${c.id} account:`, brief(e));
             return { pad: c.id, down: true, payout: null, coins: [] };
@@ -199,7 +223,7 @@ export function handler(chain: Launchpads, feed: Feed, store: Store, logos: Logo
       const pad = chain.get(b.pad);
       if (!pad) throw new Refuse(400, "Please reload the page and try again.");
       const { name, network, min = 1, decimals, coin: unit } = PADS[pad.id];
-      const mine = (await pad.coins()).filter((c) => c.accountId === String(u.id));
+      const mine = (await pad.coins()).filter((c) => has(c, u.id));
       if (!mine.length) throw new Refuse(400, `This GitHub account has no coins on ${name} yet.`);
       if (at === "POST /api/payout") {
         const to = typeof b.address === "string" ? await pad.walletAddress(b.address) : null;
@@ -211,11 +235,12 @@ export function handler(chain: Launchpads, feed: Feed, store: Store, logos: Logo
         const coin = mine.find((c) => c.repoId === b.repoId);
         if (!coin) throw new Refuse(400, "That coin isn't yours.");
         if (!(await pad.payoutOf(u.id)).current) throw new Refuse(400, "Your wallet address isn't active yet.");
-        if (coin.waiting) throw new Refuse(400, "Your last collection is still on its way.");
-        if (coin.fees === "0") throw new Refuse(400, "There's nothing to collect yet.");
-        if (BigInt(coin.fees) < BigInt(min)) throw new Refuse(400, `You can collect from ${min / 10 ** decimals} ${unit}.`);
+        if (coin.waiting) throw new Refuse(400, coin.waiting.who === String(u.id) ? "Your last collection is still on its way." : "Someone else is collecting from this coin right now. Please try again in a few minutes.");
+        const fees = coin.due ? coin.due[u.id] ?? "0" : coin.fees;
+        if (fees === "0") throw new Refuse(400, "There's nothing to collect yet.");
+        if (BigInt(fees) < BigInt(min)) throw new Refuse(400, `You can collect from ${min / 10 ** decimals} ${unit}.`);
         await throttle(`collect:${u.id}:${coin.repoId}`);
-        await pad.pay(coin.repoId);
+        await pad.pay(coin.repoId, u.id);
       }
       return json({ payout: await pad.payoutOf(u.id) });
     }

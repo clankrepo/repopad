@@ -17,6 +17,7 @@ import { GitHub } from "../server/github.ts";
 import { Launchpads } from "../server/launchpads.ts";
 import { Logos } from "../server/logo.ts";
 import { FileStore } from "../server/store.ts";
+import { Prices } from "../server/prices.ts";
 import { handler } from "../server/web.ts";
 import { setupBankr } from "../scripts/bankr-setup.ts";
 import { FakeGitHub } from "./fake-github.ts";
@@ -123,9 +124,9 @@ export async function startStack(o: {
     const feed = new Feed(chain, github, store, logos);
     const avatars = o.live ? "https://avatars.githubusercontent.com" : gh.url;
     const bot = new Bot(github, chain, store, logos, {
-      handle: o.live?.handle ?? gh.bot.login, testRepo: o.live?.repo, site, avatars, log: o.log,
+      handle: o.live?.handle ?? gh.bot.login, testRepo: o.live?.repo, site, avatars, log: o.log, coins: () => feed.list(),
     });
-    server = createSite(handler(chain, feed, store, logos, {
+    server = createSite(handler(chain, feed, store, logos, new Prices(store), {
       site, handle: o.live?.handle ?? gh.bot.login, secret: generatePrivateKey(), avatars,
       oauth: { clientId: "demo", clientSecret: "demo-secret", web: gh.url, api: gh.url },
     }));

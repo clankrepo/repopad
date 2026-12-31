@@ -27,6 +27,7 @@ async function setup(t: TestContext, n: number, dex: RequestListener) {
       if (gh.fail.has(id)) throw gh.fail.get(id)!;
       return { full_name: `ann/new-${id}`, description: "d".repeat(500), language: "Go", stargazers_count: 4, pushed_at: "2026-12-01T00:00:00Z", private: gh.hidden.has(id) };
     },
+    async news() { return { commits: [{ title: "x", at: "2026-12-01T00:00:00Z", url: "", by: "ann" }], releases: [] }; },
     async weeklyCommits() { return gh.weeks; },
   };
   const coins = Array.from({ length: n }, (_, i) => coin(i + 1));
@@ -46,7 +47,7 @@ test("a coin shows its repo's current name and activity, and the deepest market"
   assert.equal(c!.facts!.fullName, "ann/new-1");
   assert.equal(c!.facts!.description!.length, 200);
   assert.deepEqual(c!.facts!.weeks, [1, 2, 3]);
-  assert.deepEqual(c!.market, { usd: 1234, change24h: -3, volume24h: null });
+  assert.deepEqual(c!.market, { price: null, pool: undefined, usd: 1234, change24h: -3, volume24h: null });
 });
 
 test("each coin's price is asked for on its own network", async (t) => {
@@ -55,6 +56,24 @@ test("each coin's price is asked for on its own network", async (t) => {
   coins[1]!.pad = "pons";
   await feed.list();
   assert.deepEqual(asked.sort(), [`/tokens/v1/base/${T(1)},${T(3)}`, `/tokens/v1/robinhood/${T(2)}`]);
+});
+
+test("commits stay out of the list, and earnings add up across collections", async (t) => {
+  const { feed, coins } = await setup(t, 1, (_q, r) => r.end("[]")), c = coins[0]!;
+  c.fees = "50";
+  await feed.refresh();
+  assert.equal("commits" in (await feed.list())[0]!.facts!, false);
+  assert.equal((await feed.news("1")).commits.length, 1);
+  assert.deepEqual(await feed.news("9"), { commits: [], releases: [] });
+  c.fees = "80";
+  assert.equal(await feed.earned(c as any), "80", "counts what came in since the last look");
+  await feed.refresh();
+  c.fees = "0"; // collected
+  await feed.refresh();
+  assert.equal(await feed.earned(c as any), "80");
+  c.fees = "5";
+  await feed.refresh();
+  assert.equal(await feed.earned(c as any), "85");
 });
 
 test("prices being down leaves the on-chain value", async (t) => {
@@ -90,10 +109,10 @@ test("deleted and private repos are marked and keep no details; an outage stops 
   assert.deepEqual(asked, [1, 2, 3]);
 });
 
-test("one run looks at 40 repos at most and the next run takes the rest", async (t) => {
+test("one run looks at 25 repos at most and the next run takes the rest", async (t) => {
   const { feed, asked } = await setup(t, 50, (_q, r) => r.end("[]"));
   await feed.refresh();
-  assert.equal(asked.length, 40);
+  assert.equal(asked.length, 25);
   await feed.refresh();
   assert.equal(new Set(asked).size, 50);
 });

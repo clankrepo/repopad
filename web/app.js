@@ -139,6 +139,71 @@ async function loadCoins() {
 }
 
 // ------------------------------------------------------------------ one coin
+const details = new Map();
+let current = null;
+/** Prices, commits and releases of the coin on screen. */
+async function loadDetail(c) {
+  const k = `${c.repoId}/${c.pad}`, had = details.get(k);
+  if (cfg.preview || (had && Date.now() - had.at < 60_000)) return;
+  details.set(k, { ...had, at: Date.now() });
+  try {
+    const got = await api(`/api/coin/${k}`), same = JSON.stringify(got) === had?.text;
+    details.set(k, { ...got, text: JSON.stringify(got), at: Date.now() });
+    if (!same && view === "coin") drawCoin();
+  } catch { /* the page works without them; it asks again in a minute */ }
+}
+const day = (ms, near) => new Date(ms).toLocaleString("en", near ? { month: "short", day: "numeric", hour: "numeric" } : { month: "short", day: "numeric" });
+const place = (n, x) => { n.style.setProperty("--x", `${(x * 100).toFixed(2)}%`); return n; };
+/** The coin's value over time, with the repo's releases and commits on the same clock. */
+function chart(c, d) {
+  const m = c.market, pts = d?.history ?? [];
+  if (!(m?.usd && m?.price) || pts.length < 3) return null;
+  const now = Date.now() / 1000, from = pts[0][0], span = Math.max(now - from, 1), scale = m.usd / m.price;
+  const all = [...pts.map(([t, p]) => [t, p * scale]), [now, m.usd]].filter(([t]) => t <= now);
+  const vs = all.map((p) => p[1]), hi = Math.max(...vs), lo = Math.min(...vs), room = (hi - lo) * 0.08 || hi * 0.05;
+  const X = (t) => (t - from) / span, Y = (v) => 100 - ((v - lo + room) / (hi - lo + 2 * room)) * 100;
+  // a price holds until the next trade, so the line moves in steps
+  let line = `M0 ${Y(all[0][1]).toFixed(2)}`;
+  for (const [t, v] of all.slice(1)) line += `H${(X(t) * 1000).toFixed(1)}V${Y(v).toFixed(2)}`;
+  const inside = (x) => { const t = Date.parse(x.at) / 1000; return t >= from && t <= now ? X(t) : null; };
+  const releases = (d.releases ?? []).filter((r) => inside(r) !== null), commits = (d.commits ?? []).filter((x) => inside(x) !== null);
+  const near = span < 5 * 86_400;
+  return el("figure", { class: "chart", hue: hue(c) },
+    el("figcaption", {}, el("b", {}, "Market value"), commits.length || releases.length ? " with the repo's commits and releases" : " since launch"),
+    el("div", { class: "plot" },
+      svg("svg", { viewBox: "0 0 1000 100", preserveAspectRatio: "none", role: "img", "aria-label": `Market value from $${short.format(all[0][1])} to $${short.format(m.usd)}, lowest $${short.format(lo)}, highest $${short.format(hi)}` },
+        svg("path", { class: "fill", d: `${line}V100H0Z` }), svg("path", { class: "edge", d: line })),
+      el("span", { class: "hi" }, `$${short.format(hi)}`), el("span", { class: "lo" }, `$${short.format(lo)}`),
+      releases.map((r) => place(el("span", { class: inside(r) > 0.7 ? "tag left" : "tag", title: r.name }, el("b", {}, r.name)), inside(r)))),
+    el("div", { class: "ticks" }, commits.map((x) => place(el("i", { title: `${x.title} (${day(Date.parse(x.at), true)})` }), inside(x)))),
+    el("div", { class: "scale" }, el("span", {}, day(from * 1000, near)), commits.length > 0 && el("span", {}, "Each mark is a commit"), el("span", {}, "Now")));
+}
+const outside = (href, ...kids) => (/^https:\/\/github\.com\//.test(href) ? el("a", { href, target: "_blank", rel: "noopener" }, ...kids) : el("span", {}, ...kids));
+const listing = (title, rows, none) => el("section", { class: "listing" }, el("h2", {}, title), rows.length ? el("ul", {}, rows) : el("p", { class: "soft" }, none));
+function repoNews(c, d) {
+  if (!d?.commits || c.facts?.gone) return null;
+  const row = (href, what, sub) => el("li", {}, outside(href, what), el("small", {}, sub));
+  return el("div", { class: "pair" },
+    listing("Latest commits", d.commits.slice(0, 5).map((x) => row(x.url, x.title, [x.by, ago(Date.parse(x.at))].filter(Boolean).join(", "))), "No commits found yet."),
+    listing("Releases", d.releases.slice(0, 5).map((r) => row(r.url, r.name, ago(Date.parse(r.at)))), "This repo hasn't published a release."));
+}
+function people(c) {
+  if (!c.split?.length && !c.bounties?.length) return null;
+  const left = 100 - (c.split ?? []).reduce((n, p) => n + p.percent, 0);
+  return el("div", { class: "pair" },
+    c.split?.length > 0 && listing("Who gets the owner's fees", [
+      ...c.split.map((p) => el("li", {}, outside(`https://github.com/${p.login}`, p.login), el("small", {}, `${p.percent}%`))),
+      el("li", {}, "The repo's owner", el("small", {}, `${left}%`))]),
+    c.bounties?.length > 0 && listing("Open bounties", c.bounties.map((b) => el("li", {}, outside(`https://github.com/${repoOf(c)}/issues/${b.issue}`, `Issue #${b.issue}`), el("small", {}, units(b.amount, padOf(c)))))));
+}
+function copier(label, text) {
+  const b = el("button", { type: "button", class: "quiet-button" }, label);
+  b.addEventListener("click", async () => {
+    try { await navigator.clipboard.writeText(text); b.textContent = "Copied"; } catch { b.textContent = "Couldn't copy"; }
+    setTimeout(() => { b.textContent = label; }, 2_000);
+  });
+  return b;
+}
 function drawCoin() {
   const [, , id, pad] = location.hash.split("/"), these = coins?.filter((x) => x.repoId === id) ?? [];
   const c = these.find((x) => x.pad === pad) ?? these[0];
@@ -146,11 +211,10 @@ function drawCoin() {
   if (!c) return $("coin").replaceChildren(back, el("p", { class: "empty" }, coins ? "There's no coin for this repo." : "Loading…"));
   const d = change(c), f = c.facts;
   const fact = (k, v, tone = "") => v != null && el("div", {}, el("dt", {}, k), el("dd", { class: tone }, v));
-  const copy = el("button", { type: "button", class: "quiet-button" }, "Copy address");
-  copy.addEventListener("click", async () => {
-    try { await navigator.clipboard.writeText(c.token); copy.textContent = "Copied"; } catch { copy.textContent = "Copy it below"; }
-  });
-  $("coin").replaceChildren(back, el("div", { class: "big", hue: hue(c) },
+  current = c;
+  loadDetail(c);
+  const more = details.get(`${c.repoId}/${c.pad}`);
+  $("coin").replaceChildren(...[back, el("div", { class: "big", hue: hue(c) },
     el("div", { class: "title" }, face(c), el("h1", {}, `$${c.symbol}`)),
     el("p", { class: "about" }, c.own?.description || f?.description || `The coin of ${repoOf(c)}.`),
     ridge(c), f?.weeks?.some(Boolean) && el("div", { class: "scale" }, el("span", {}, "A year ago"), el("span", {}, "Commits a week"), el("span", {}, "Now"))),
@@ -158,12 +222,15 @@ function drawCoin() {
       fact("Value", value(c)), fact("Launched on", padOf(c).name), d && fact("24 hours", d.text, d.tone),
       c.market?.volume24h != null && fact("Traded in 24 hours", `$${short.format(c.market.volume24h)}`),
       f?.weeks && fact("Commits in 4 weeks", String(month(c))), f?.pushedAt && fact("Last push", ago(Date.parse(f.pushedAt))),
-      f?.stars != null && fact("Stars", short.format(f.stars)), !cfg.preview && fact("Owner's uncollected fees", units(c.fees, padOf(c)))),
+      f?.stars != null && fact("Stars", short.format(f.stars)), !cfg.preview && fact(c.uncollected && c.uncollected !== c.fees ? "Uncollected fees" : "Owner's uncollected fees", units(c.uncollected ?? c.fees, padOf(c)))),
+    chart(c, more), people(c), repoNews(c, more),
     el("div", { class: "actions" }, tradeLink(c, cfg.preview ? "Trading opens soon" : `Trade on ${padOf(c).name}`),
       !cfg.preview && !f?.gone && el("a", { class: "button quiet-button", href: `https://github.com/${repoOf(c)}`, target: "_blank", rel: "noopener" }, "See the repo"),
       ...[["website", "Website"], ["x", "X"], ["telegram", "Telegram"]].map(([k, label]) => /^https:\/\//.test(c.own?.[k] ?? "") && el("a", { class: "button quiet-button", href: c.own[k], target: "_blank", rel: "noopener noreferrer nofollow ugc" }, label)),
-      !cfg.preview && copy, !cfg.preview && el("a", { class: "address", href: `${padOf(c).explorer}/token/${c.token}`, target: "_blank", rel: "noopener" }, c.token),
-      cfg.preview && el("p", { class: "soft" }, "This is a made-up example, not a real repo or coin.")));
+      !cfg.preview && copier("Copy address", c.token),
+      !cfg.preview && copier("Copy README badge", `[![$${c.symbol} on ClankRepo](${location.origin}/badge/${c.repoId}/${c.pad}.svg)](${location.origin}/#/coin/${c.repoId}/${c.pad})`),
+      !cfg.preview && el("a", { class: "address", href: `${padOf(c).explorer}/token/${c.token}`, target: "_blank", rel: "noopener" }, c.token),
+      cfg.preview && el("p", { class: "soft" }, "This is a made-up example, not a real repo or coin."))].filter(Boolean));
 }
 
 // ------------------------------------------------------------------ collecting
@@ -216,22 +283,22 @@ async function showMe() {
   const out = el("button", { class: "quiet-button", type: "button", onclick: async () => { await api("/api/logout", {}); showMe(); } }, "Sign out");
   const head = el("div", { class: "row" }, el("p", {}, "Signed in as ", el("b", {}, me.login)), out);
   const mine = me.pads.filter((x) => x.coins.length || x.down);
-  if (!mine.length) return box.replaceChildren(head, el("p", { class: "lead" }, "This account hasn't launched a coin yet."), el("a", { class: "button", href: "#/launch" }, "Launch a coin"));
+  if (!mine.length) return box.replaceChildren(head, el("p", { class: "lead" }, "This account hasn't launched a coin, and nobody has shared fees with it yet."), el("a", { class: "button", href: "#/launch" }, "Launch a coin"));
   // each network has its own fees and its own wallet address
   box.replaceChildren(head, ...mine.flatMap((x) => [
     me.pads.length > 1 && el("h2", {}, `${cfg.pads[x.pad].name}, on ${cfg.pads[x.pad].network}`),
-    ...(x.down ? [el("p", { class: "error" }, `We can't reach ${cfg.pads[x.pad].network} right now. Your fees are safe. Please try again in a few minutes.`)] : collectPanels(x)),
+    ...(x.down ? [el("p", { class: "error" }, `We can't reach ${cfg.pads[x.pad].network} right now. Your fees are safe. Please try again in a few minutes.`)] : collectPanels(x, String(me.id))),
   ]).filter(Boolean));
 }
-function collectPanels({ pad, payout: p, coins: list }) {
+function collectPanels({ pad, payout: p, coins: list }, me) {
   const at = cfg.pads[pad];
   const date = (s) => new Date(s * 1000).toLocaleString("en", { weekday: "long", hour: "numeric", minute: "2-digit" });
   const rows = list.map((c) => {
     const b = el("button", { type: "button", disabled: !p.current || !!c.waiting || BigInt(c.fees) < BigInt(at.min ?? 1) }, "Collect");
     b.addEventListener("click", busy(b, at.coin === "SOL" ? "Starting…" : "Sending…", () => api("/api/collect", { pad, repoId: c.repoId })));
-    return el("div", { class: "mine" }, el("div", { class: "who" }, face(c), el("div", {}, el("a", { class: "sym", href: `#/coin/${c.repoId}/${c.pad}` }, `$${c.symbol}`), el("span", { class: "sub" }, c.repo))),
+    return el("div", { class: "mine" }, el("div", { class: "who" }, face(c), el("div", {}, el("a", { class: "sym", href: `#/coin/${c.repoId}/${c.pad}` }, `$${c.symbol}`), el("span", { class: "sub" }, c.repo), c.own === false && el("span", { class: "sub" }, "Shared with you"))),
       el("div", { class: "num" }, units(c.fees, at), el("small", {}, "to collect")), b,
-      c.waiting && el("p", { class: "soft way" }, `${units(c.waiting.amount, at)} is on its way to ${c.waiting.to.slice(0, 4)}…${c.waiting.to.slice(-4)}. It arrives ${c.waiting.readyAt * 1000 > Date.now() ? `after ${date(c.waiting.readyAt)}` : "in a few minutes"}.`));
+      c.waiting?.who === me && el("p", { class: "soft way" }, `${units(c.waiting.amount, at)} is on its way to ${c.waiting.to.slice(0, 4)}…${c.waiting.to.slice(-4)}. It arrives ${c.waiting.readyAt * 1000 > Date.now() ? `after ${date(c.waiting.readyAt)}` : "in a few minutes"}.`));
   });
   return [
     el("div", { class: "panel" }, rows, pad === "pons" && el("p", { class: "soft" }, "Pons pays fees out in batches, so new trades can take a while to show up here."),
@@ -305,7 +372,7 @@ try {
   addEventListener("hashchange", route);
   route(true);
   await loadCoins();
-  if (!cfg.preview) setInterval(() => { if (!document.hidden) loadCoins(); }, 20_000);
+  if (!cfg.preview) setInterval(() => { if (!document.hidden) { loadCoins(); if (view === "coin" && current) loadDetail(current); } }, 20_000);
 } catch (e) {
   document.querySelector('[data-view="feed"]').hidden = false;
   $("feed").replaceChildren(el("li", { class: "empty error" }, e.message));

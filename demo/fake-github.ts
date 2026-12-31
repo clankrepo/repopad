@@ -21,6 +21,9 @@ export class FakeGitHub {
   failReplies = 0;
   /** Repos without a single commit. */
   empty = new Set<string>();
+  /** What GitHub says about an issue, by its permanent id. null: it is gone. */
+  issues = new Map<string, { state: string; repoId: number; closer: unknown } | null>();
+  people: User[] = [];
   private codes = new Map<string, { user: User; challenge: string }>();
   private tokens = new Map<string, User>();
   private ids = 1000;
@@ -106,9 +109,18 @@ export class FakeGitHub {
         return send(200, url.searchParams.get("page") !== "1" ? [] : this.comments.filter((c) => c.repo === repo && c.issue === Number(issue) && Date.parse(c.updated_at) >= since));
       }
       m = /^GET \/repos\/([^/]+\/[^/]+)\/issues\/(\d+)$/.exec(at);
-      if (m) return send(200, this.opening(m[1]!, Number(m[2])));
+      if (m) { const o = this.opening(m[1]!, Number(m[2])); return send(200, { state: this.issues.get(o.node_id)?.state.toLowerCase() ?? "open", ...o }); }
       if (at === "POST /graphql") {
-        const { id } = JSON.parse(raw).variables;
+        const { query, variables: { id, name } } = JSON.parse(raw);
+        if (name) {
+          return send(200, { data: { repository: { releases: { nodes: [{ name: "", tagName: "v1.0", publishedAt: "2026-12-01T00:00:00Z", isDraft: false, url: "https://github.com/x/y/releases/tag/v1.0" }, { name: "secret", publishedAt: null, isDraft: true, url: "" }] },
+            defaultBranchRef: { target: { history: { nodes: [{ messageHeadline: "Fix the build", committedDate: "2026-12-02T00:00:00Z", url: "https://github.com/x/y/commit/a", author: { name: "Ada", user: { login: "ada" } } }] } } } } } });
+        }
+        if (query.includes("CLOSED_EVENT")) {
+          const i = this.issues.get(id);
+          if (!i) return send(200, { data: { node: null }, errors: [{ type: "NOT_FOUND" }] });
+          return send(200, { data: { node: { state: i.state, repository: { databaseId: i.repoId }, timelineItems: { nodes: i.closer === undefined ? [] : [{ closer: i.closer }] } } } });
+        }
         const known = [...this.comments, ...this.openings.values()].some((x) => x.node_id === id) || id === "I1";
         return send(200, { data: { node: known ? { lastEditedAt: this.editedNodes.has(id) ? new Date().toISOString() : null } : null } });
       }
@@ -119,6 +131,11 @@ export class FakeGitHub {
       }
       m = /^GET \/repos\/([^/]+\/[^/]+)\/commits$/.exec(at);
       if (m) return this.empty.has(m[1]!) ? send(409, { message: "Git Repository is empty." }) : send(200, [{ sha: "a" }]);
+      m = /^GET \/users\/([^/]+)$/.exec(at);
+      if (m) {
+        const u = this.people.find((x) => x.login.toLowerCase() === m![1]!.toLowerCase());
+        return u ? send(200, u) : send(404, {});
+      }
       m = /^GET \/repositories\/(\d+)$/.exec(at);
       if (m) {
         const r = [...this.repos.values()].find((x) => x.id === Number(m![1]));

@@ -8,6 +8,7 @@ import { GitHub } from "./github.ts";
 import { Launchpads } from "./launchpads.ts";
 import { Logos } from "./logo.ts";
 import { brief } from "./log.ts";
+import { Prices } from "./prices.ts";
 import { PumpPad } from "./pumpfun.ts";
 import { solanaRpc } from "./solana.ts";
 import { StonkPad } from "./stonkfun.ts";
@@ -68,9 +69,9 @@ export function setup(env: NodeJS.ProcessEnv, serverless: boolean) {
   const logos = new Logos(store, { web, hidden: env.HIDDEN_LOGOS });
   const feed = new Feed(chain, gh, store, logos, env.DEX_API, env.HIDDEN_COINS);
   const bot = new Bot(gh, chain, store, logos, {
-    handle, site, avatars, testRepo: env.TEST_REPO?.trim() || undefined, log: (s) => console.log("bot:", s),
+    handle, site, avatars, testRepo: env.TEST_REPO?.trim() || undefined, log: (s) => console.log("bot:", s), coins: () => feed.list(),
   });
-  const site_ = handler(chain, feed, store, logos, {
+  const site_ = handler(chain, feed, store, logos, new Prices(store, env.GECKO_API), {
     site, handle, secret,
     avatars,
     oauth: {

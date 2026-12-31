@@ -181,3 +181,93 @@ test("on real Solana programs: launch, earn, withdraw with and without a wait, c
   const second = new PublicKey(JSON.parse((await store.read("stonkfun:coins"))!)[82].multisig);
   assert.equal((await squads.accounts.Multisig.fromAccountAddress(s.connection, second)).timeLock, 0);
 });
+
+test("on real Solana programs: shares, a bounty, and a machine that stops halfway", { skip: !available && "LiteSVM has no Windows build", timeout: 110_000 }, async (t) => {
+  const s = await solanaFork(squads.getProgramConfigPda({})[0]);
+  t.after(s.stop);
+  const api = createServer((_q, r) => r.end(JSON.stringify({ data: pricing })));
+  await new Promise<void>((r) => api.listen(0, "127.0.0.1", r));
+  t.after(() => api.close());
+  const bot = Keypair.generate(), admin = Keypair.generate(), treasury = Keypair.generate();
+  const [ada, bob, cy] = [Keypair.generate(), Keypair.generate(), Keypair.generate()];
+  s.fund(bot.publicKey, 100_000_000); s.fund(admin.publicKey, 100_000_000);
+  const store = new FileStore(join(mkdtempSync(join(tmpdir(), "rc-sol-")), "s.json"));
+  const make = () => new StonkPad(s.connection, bot, store, { admin: admin.publicKey, treasury: treasury.publicKey, dailyLimit: 2, api: `http://127.0.0.1:${(api.address() as AddressInfo).port}` });
+  const pad = make(), fund = pad.fund, fresh = async () => (await make().coins())[0]!;
+  const have = (x: Keypair) => BigInt(s.get(x.publicKey)?.lamports ?? 0);
+  assert.equal(await fund.ownerOf(81), null);
+  await pad.launch({ repoId: 81, accountId: 502, repo: "lin/queue", name: "Tiny Queue", symbol: "QUEUE", contractURI: "https://x.dev/meta/81", logo: "", description: "" });
+  assert.equal(await fund.ownerOf(81), 502);
+  const [vault] = squads.getVaultPda({ multisigPda: new PublicKey(JSON.parse((await store.read("stonkfun:coins"))!)[81].multisig), index: 0 });
+  const inVault = () => BigInt(s.get(vault)!.lamports) - RESERVE;
+
+  // fees from before the split stay the owner's
+  s.fund(vault, 1_000_000_000);
+  await fund.split(81, [{ id: 600, login: "bob", percent: 20 }, { id: 700, login: "cy", percent: 10 }]);
+  assert.deepEqual((await fresh()).due, { 502: "900000000" });
+  s.fund(vault, 1_000_000_000);
+  assert.deepEqual((await fresh()).due, { 502: "1530000000", 600: "180000000", 700: "90000000" });
+
+  // a bounty comes out of the owner's part only
+  const by = { node: "I1", comment: 1 };
+  assert.deepEqual(await fund.reserve(81, 7, 1_600_000_000n, by), { ok: false, short: "1530000000" });
+  assert.deepEqual(await fund.reserve(81, 7, 500_000_000n, by), { ok: true });
+  assert.deepEqual(await fund.reserve(81, 7, 500_000_000n, by), { ok: true });
+  assert.deepEqual(await fund.reserve(81, 7, 1n, { ...by, comment: 2 }), { ok: false, has: "500000000" });
+  let c = await fresh();
+  assert.deepEqual([c.fees, c.uncollected, c.bounties], ["1030000000", "1800000000", [{ issue: 7, amount: "500000000" }]]);
+
+  // everyone collects their own part, and nobody else's
+  await assert.rejects(pad.pay("81", 600), /nothing/, "no wallet yet");
+  for (const [id, x] of [[502, ada], [600, bob], [700, cy]] as const) await pad.requestPayout(id, x.publicKey.toBase58());
+  await assert.rejects(pad.pay("81", 999), /nothing/);
+  await pad.pay("81", 600);
+  assert.deepEqual([have(bob), have(treasury), have(ada)], [180_000_000n, 200_000_000n, 0n]);
+  await assert.rejects(pad.pay("81", 600), /nothing/);
+  await pad.pay("81");
+  assert.equal(have(ada), 1_030_000_000n);
+  assert.equal(inVault(), 590_000_000n, "the bounty and cy's part");
+
+  // the bounty is won by cy
+  await fund.award(81, 7, { id: 700, login: "cy", pr: 9 });
+  await fund.award(81, 7, { id: 600, login: "bob", pr: 10 });
+  assert.equal((await fund.bounties()).length, 1);
+  await fund.announced(81, 7);
+  assert.deepEqual([await fund.bounties(), await fund.cancel(81, 7)], [[], null]);
+  await pad.pay("81", 700);
+  assert.equal(have(cy), 590_000_000n);
+  assert.equal(inVault(), 0n);
+
+  // cancelled, and lost for a week
+  await fund.split(81, []);
+  s.fund(vault, 1_000_000_000);
+  await fund.reserve(81, 8, 100_000_000n, by); await fund.reserve(81, 9, 100_000_000n, by);
+  assert.equal(await fund.cancel(81, 8), "100000000");
+  await fund.lost(81, 9, true); s.skip(6 * 86_400); await fund.lost(81, 9, true);
+  assert.equal((await fund.bounties()).length, 1);
+  s.skip(2 * 86_400); await fund.lost(81, 9, true);
+  assert.deepEqual((await fresh()).due, { 502: "900000000" });
+
+  // stopped after sending the withdrawal, before writing that it was sent
+  const save = (pad as any).paid, was = have(ada);
+  (pad as any).paid = async () => { throw new Error("stopped"); };
+  await pad.pay("81");
+  (pad as any).paid = save;
+  assert.equal(have(ada) - was, 900_000_000n);
+  c = await fresh();
+  assert.deepEqual([c.fees, c.waiting], ["0", undefined], "Solana's word counts");
+  s.fund(vault, 500_000_000);
+  assert.equal((await fresh()).fees, "450000000");
+
+  // stopped before sending it: the money comes back once the withdrawal can't land any more
+  const send = (pad as any).send;
+  (pad as any).send = async () => { throw new Error("a node is down"); };
+  await assert.rejects(pad.pay("81"), /down/);
+  (pad as any).send = send;
+  await assert.rejects(pad.pay("81"), /nothing/, "it may still land");
+  s.skip(200);
+  assert.equal((await fresh()).fees, "450000000");
+  await pad.pay("81");
+  assert.equal(have(ada) - was, 1_350_000_000n);
+  assert.deepEqual([inVault(), have(treasury)], [0n, 350_000_000n], "every lamport is accounted for");
+});

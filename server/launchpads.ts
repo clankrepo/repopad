@@ -1,9 +1,9 @@
 // Every launchpad that is switched on, as one. The launchpads can't see each other, so rules that span them live here.
-import type { Coin, Pad } from "./chain.ts";
+import type { Coin, Fund, Pad } from "./chain.ts";
 import { brief } from "./log.ts";
 import type { PadId } from "./pads.ts";
 
-type One = Pick<Pad, "id" | "coins" | "isLaunched" | "tokenOf" | "launchesInLastDay" | "today" | "planned">;
+type One = Pick<Pad, "id" | "coins" | "isLaunched" | "tokenOf" | "launchesInLastDay" | "today" | "planned"> & { fund?: Fund };
 
 export class Launchpads<C extends One = Pad> {
   readonly all: C[];
@@ -47,6 +47,10 @@ export class Launchpads<C extends One = Pad> {
     const at = this.all[has.indexOf(true)];
     return at ? { pad: at.id, token: await at.tokenOf(repoId) } : null;
   }
+
+  /** Launchpads where fees can be shared, without coins that were set aside. */
+  funds = (repoId?: number): { id: PadId; fund: Fund }[] =>
+    this.all.flatMap((c) => (c.fund && (repoId === undefined || !this.isAside(c.id, repoId)) ? [{ id: c.id, fund: c.fund }] : []));
 
   /** Details of a coin whose launch has started, before any page lists it. */
   async planned(repoId: string) {

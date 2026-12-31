@@ -1,9 +1,15 @@
 // Reads "@bot launch TICKER [Optional name] [on bankr | on pons | on stonkfun | on pump]", and a picture and details added under it, out of a GitHub comment.
+// Also "@bot split @ann 20% @ben 10%", "@bot bounty 0.5 SOL" and "@bot stats".
 
 import { readAbout, type About } from "./about.ts";
 import type { PadId } from "./pads.ts";
 
-export type Command = { kind: "launch"; pad: PadId; symbol: string; name?: string; image?: string; about?: About } | { kind: "invalid"; reason: string };
+export type Command = { kind: "launch"; pad: PadId; symbol: string; name?: string; image?: string; about?: About } | { kind: "invalid"; reason: string; example?: string }
+  /** No people: stop sharing. */
+  | { kind: "split"; pad?: PadId; people: { login: string; percent: number }[] }
+  /** In lamports. null: cancel it. */
+  | { kind: "bounty"; pad?: PadId; amount: bigint | null }
+  | { kind: "stats"; pad?: PadId };
 
 // Tickers people would mistake for the real asset.
 const RESERVED = new Set(
@@ -40,21 +46,57 @@ const PLACE_FIRST = new RegExp(`^on\\s+${PLACE}\\s+`, "i");
 const PLACE_LAST = new RegExp(`\\s+on\\s+${PLACE}[.!]?$`, "i");
 const NEAR_MISS = [new RegExp(`^${PLACE}[.!]?$`, "i"), /\bon\s+(clanker|bankr|pons|stonk|pump)/i, /^(on|at|with|via) \S+$/];
 
+const OFF = /^(off|none|stop|cancel|remove)[.!]?$/i;
+export const MAX_PEOPLE = 10;
+
+function readSplit(said: string): { people: { login: string; percent: number }[] } | string {
+  if (OFF.test(said)) return { people: [] };
+  const words = said.slice(0, 1_000).split(/[\s,:=]+/).filter((w) => w && !/^and$/i.test(w)), people: { login: string; percent: number }[] = [];
+  const how = "Write each person's GitHub name and a whole percentage.";
+  if (!words.length || words.length % 2) return how;
+  for (let i = 0; i < words.length; i += 2) {
+    const login = /^@([a-z0-9](?:[a-z0-9-]{0,38}))$/i.exec(words[i]!)?.[1], percent = Number(/^(\d{1,3})%[.]?$/.exec(words[i + 1]!)?.[1]);
+    if (!login || !(percent >= 1 && percent <= 100)) return how;
+    if (people.some((p) => p.login.toLowerCase() === login.toLowerCase())) return `You listed ${login} twice.`;
+    people.push({ login, percent });
+  }
+  if (people.length > MAX_PEOPLE) return `You can share with up to ${MAX_PEOPLE} people.`;
+  const all = people.reduce((n, p) => n + p.percent, 0);
+  return all > 100 ? `Those shares add up to ${all}%. They can't go above 100%.` : { people };
+}
+function readBounty(said: string): { amount: bigint | null } | null {
+  if (OFF.test(said)) return { amount: null };
+  const m = /^(\d{1,6})(?:\.(\d{1,9}))?\s?SOL[.!]?$/i.exec(said);
+  return m && { amount: BigInt(m[1]!) * 1_000_000_000n + BigInt((m[2] ?? "").padEnd(9, "0")) };
+}
+
 /** null means the comment isn't talking to the bot. */
 export function parseCommand(body: string, bot: string): Command | null {
-  const re = new RegExp(`^@${escapeRe(bot)}\\s+launch\\b\\s*(.*)$`, "i");
+  const re = new RegExp(`^@${escapeRe(bot)}\\s+(launch|split|bounty|stats)\\b\\s*(.*)$`, "i");
   const lines = spokenLines(body);
   for (const [n, line] of lines.entries()) {
     const m = re.exec(line);
     if (!m) continue;
-    const pictures = [...[m[1]!, ...lines.slice(n + 1)].join("\n").matchAll(IMAGES)]
+    const what = m[1]!.toLowerCase(), text = m[2]!;
+    const pictures = [...[text, ...lines.slice(n + 1)].join("\n").matchAll(IMAGES)]
       .map((x) => x[1] ?? /\ssrc\s*=\s*["']?([^"'\s>]+)/i.exec(x[0])?.[1] ?? "");
     const image = pictures.map((u) => ASSET.exec(u)?.[1]?.toLowerCase()).find(Boolean);
-    let said = m[1]!.replace(IMAGES, " ").replace(/\s+/g, " ").trim();
-    const place = PLACE_FIRST.exec(said) ?? PLACE_LAST.exec(said);
-    if (place) said = said.replace(place[0], "").trim();
+    let said = text.replace(IMAGES, " ").replace(/\s+/g, " ").trim();
+    const place = PLACE_FIRST.exec(what === "launch" ? said : `${said} `) ?? PLACE_LAST.exec(` ${said}`);
+    const front = place && PLACE_FIRST.test(`${said} `);
+    if (place) said = (front ? said.slice(place[0].trim().length) : said.slice(0, Math.max(0, place.index - 1))).trim();
     const at = place?.[1]!.toLowerCase() ?? "clanker";
     const pad = (at === "stonk" || at === "pump" ? `${at}fun` : at) as PadId;
+    const only = place ? { pad } : {};
+    if (what === "stats") return { kind: "stats", ...only };
+    if (what === "split") {
+      const got = readSplit(said);
+      return typeof got === "string" ? { kind: "invalid", reason: got, example: "split @ann 20% @ben 10%" } : { kind: "split", ...only, ...got };
+    }
+    if (what === "bounty") {
+      const got = readBounty(said);
+      return got ? { kind: "bounty", ...only, ...got } : { kind: "invalid", reason: "Say how much SOL to offer.", example: "bounty 0.5 SOL" };
+    }
     const [first = "", ...rest] = said.split(/\s+/);
     const symbol = first.replace(/^\$/, "").toUpperCase();
     if (!/^[A-Z0-9]{2,10}$/.test(symbol)) {

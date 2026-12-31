@@ -6,7 +6,7 @@ import { after, before, beforeEach, test } from "node:test";
 import { concat, encodeAbiParameters, getContractAddress, keccak256 } from "viem";
 import { FakeGitHub } from "../demo/fake-github.ts";
 import { Bot, type Launcher } from "../server/bot.ts";
-import type { LaunchOrder } from "../server/chain.ts";
+import type { Fund, LaunchOrder } from "../server/chain.ts";
 import { parseCommand } from "../server/command.ts";
 import { GitHub, GitHubError } from "../server/github.ts";
 import { Launchpads } from "../server/launchpads.ts";
@@ -65,6 +65,21 @@ test("reads a description and links under the command", () => {
     `website: https://toad.dev/${"a".repeat(200)}`, "x: https://evil.dev/toad", "x: https://x.com/toad/status/1", "x: a b", "telegram: https://t.me.evil.dev/toad", "telegram: ab", `description: ${"a".repeat(201)}`,
   ]) assert.equal(p(`@clankrepo launch TOAD\n${s}`)?.kind, "invalid", s);
 });
+test("reads splits, bounties and stats", () => {
+  const s = (t: string) => p(`@clankrepo ${t}`) as any;
+  assert.deepEqual(s("split @ann 20% @Ben-2 10%"), { kind: "split", people: [{ login: "ann", percent: 20 }, { login: "Ben-2", percent: 10 }] });
+  assert.deepEqual(s("split @ann 20%, @ben 10% and @cy: 5% on pump"), { kind: "split", pad: "pumpfun", people: [{ login: "ann", percent: 20 }, { login: "ben", percent: 10 }, { login: "cy", percent: 5 }] });
+  assert.deepEqual(s("Split off"), { kind: "split", people: [] });
+  for (const t of ["split", "split ann 20%", "split @ann 20", "split @ann 0%", "split @ann 1.5%", "split @ann 60% @ben 41%", "split @ann 5% @ANN 5%", "split 20% @ann", "split @-a 5%", `split ${Array.from({ length: 11 }, (_, i) => `@a${i} 1%`).join(" ")}`, "split @ann 20% on solana"]) assert.equal(s(t).kind, "invalid", t);
+  assert.deepEqual(s("bounty 0.5 SOL"), { kind: "bounty", amount: 500_000_000n });
+  assert.deepEqual(s("bounty 12sol on stonkfun"), { kind: "bounty", pad: "stonkfun", amount: 12_000_000_000n });
+  assert.deepEqual(s("bounty 0.000000001 SOL"), { kind: "bounty", amount: 1n });
+  assert.deepEqual(s("bounty cancel"), { kind: "bounty", amount: null });
+  for (const t of ["bounty", "bounty 5", "bounty 0.5 ETH", "bounty -1 SOL", "bounty 1e3 SOL", "bounty .5 SOL", "bounty 1,5 SOL"]) assert.equal(s(t).kind, "invalid", t);
+  assert.deepEqual([s("stats"), s("stats on pump"), s("STATS on bankr.")], [{ kind: "stats" }, { kind: "stats", pad: "pumpfun" }, { kind: "stats", pad: "bankr" }]);
+  for (const t of ["statsx", "splitting @ann 5%", "bountyful"]) assert.equal(s(t), null, t);
+  assert.deepEqual(s("launch TON pons fan on pons"), { kind: "launch", pad: "pons", symbol: "TON", name: "pons fan" }, "only the last place is taken off");
+});
 test("ignores talk about the command", () => {
   for (const s of [
     "", "launch FASTDB", "@clankrepo hello", "@clankrepo launcher X", "@clankrepo2 launch FASTDB",
@@ -96,6 +111,7 @@ test("hostile text is read quickly", () => {
   for (const x of ["![", "<img ", "![a](", "<img src=", "![a](b(", "<img src="]) p(`@clankrepo launch TOAD ${x.repeat(65_000 / x.length)}`);
   p(`@clankrepo launch TOAD <img ${" ".repeat(65_000)}`); p(`@clankrepo launch TOAD <img ${" src=".repeat(13_000)}>`);
   p(`@clankrepo launch TOAD${" ".repeat(65_000)}x on${" ".repeat(65_000)}x`); p(`@clankrepo launch TOAD ${"on ".repeat(21_000)}`);
+  for (const x of ["@a 1% ", "@", " ", "on ", "1"]) for (const c of ["split", "bounty", "stats"]) p(`@clankrepo ${c} ${x.repeat(65_000 / x.length)}x`);
   for (const x of ["/", "?#", "a.", "- ", "* "]) for (const f of ["x: ", "website: ", "tg: t.me/", "description: ", ""]) p(`@clankrepo launch TOAD\n${f}${x.repeat(65_000 / x.length)}z`);
   assert.ok(Date.now() - t < 1500, `${Date.now() - t} ms`);
 });
@@ -138,11 +154,12 @@ test("mined salts match CREATE2 and end in cccc", async () => {
 // ------------------------------------------------------------------ the bot against a pretend GitHub over HTTP
 const ada = { id: 501, login: "ada", type: "User" };
 const eve = { id: 666, login: "eve", type: "User" };
-let gh: FakeGitHub, launched: Map<number, string>, ponsOff = false, calls: (LaunchOrder & { pad: PadId })[], failing: number, full: boolean, stateFile: string;
+let funds: { id: PadId; fund: Fund }[] = [], gh: FakeGitHub, launched: Map<number, string>, ponsOff = false, calls: (LaunchOrder & { pad: PadId })[], failing: number, full: boolean, stateFile: string;
 const chain: Launcher = {
   find: async (id) => (launched.has(id) ? { pad: calls.find((c) => c.repoId === id)?.pad ?? "clanker", token: launched.get(id)! } : null),
   launchesInLastDay: async (acc) => calls.filter((c) => c.accountId === acc).length,
   roomToday: async () => !full,
+  funds: () => funds,
   isExtra: (pad, id) => pad === "bankr" && id === 104,
   get: (pad) => (pad === "pons" && ponsOff ? undefined : {
     launch: async (i) => {
@@ -158,7 +175,7 @@ const newBot = () => new Bot(new GitHub(gh.url, "bot-token"), chain, new FileSto
 before(async () => { gh = await new FakeGitHub().listen(); });
 after(() => gh.close());
 beforeEach(() => {
-  full = false;
+  full = false; funds = []; gh.issues.clear();
   gh.repos.clear(); gh.comments = []; gh.threads = []; gh.openings.clear(); gh.editedNodes.clear(); gh.failReplies = 0;
   launched = new Map(); calls = []; failing = 0;
   stateFile = join(mkdtempSync(join(tmpdir(), "rc-test-")), "bot.json");
@@ -285,6 +302,132 @@ test("one account can't use up everyone's launches", async () => {
   gh.say("ada/r4", 1, ada, `${cmd} on bankr`);
   await newBot().tick();
   assert.deepEqual(calls.slice(3).map((c) => [c.pad, c.repoId]), [["bankr", 104]], "only the repo given an extra launch gets past it");
+});
+/** A launchpad that can share fees, holding 1 SOL of ada's. */
+const purse = (owner: number | null = 501, id: PadId = "pumpfun") => {
+  const log: unknown[] = [], open: any[] = [];
+  let left = 1_000_000_000n;
+  const fund: Fund = {
+    ownerOf: async () => owner,
+    split: async (_r, people) => { log.push(["split", people]); },
+    reserve: async (repoId, issue, amount, by) => {
+      const has = open.find((b) => b.issue === issue);
+      if (has) return has.comment === by.comment ? { ok: true } : { ok: false, has: has.amount };
+      if (amount > left) return { ok: false, short: String(left) };
+      left -= amount;
+      open.push({ repoId, issue, amount: String(amount), ...by, at: 0, repo: "ada/db", owner: 501 });
+      return { ok: true };
+    },
+    cancel: async (_r, issue) => { const i = open.findIndex((b) => b.issue === issue); return i < 0 ? null : open.splice(i, 1)[0].amount; },
+    award: async (_r, issue, to) => { log.push(["award", issue, to]); open.find((b) => b.issue === issue).to = to ?? "owner"; },
+    lost: async (_r, issue, gone) => { log.push(["lost", issue, gone]); open.find((b) => b.issue === issue).lostSince = gone ? 1 : undefined; },
+    announced: async (_r, issue) => { open.splice(open.findIndex((b) => b.issue === issue), 1); },
+    bounties: async () => structuredClone(open),
+  };
+  funds.push({ id, fund });
+  return { log, open };
+};
+const bob = { id: 777, login: "bob", type: "User" };
+test("the owner shares fees by name, and mistakes change nothing", async () => {
+  gh.people = [ada, bob, { id: 5, login: "bigco", type: "Organization" }];
+  const { log } = purse();
+  for (const [t, why] of [["@nobody 5%", /can't find a person called nobody/], ["@bigco 5%", /can't find a person/], ["@ada 5%", /leave yourself out/], ["bob 5%", /Try: `@clankrepo split/]] as const) {
+    gh.say("ada/db", 1, ada, `@clankrepo split ${t}`);
+    await newBot().tick();
+    assert.match(gh.replies("ada/db").at(-1)!, why);
+  }
+  gh.say("ada/db", 1, eve, "@clankrepo split @eve 100%");
+  gh.editedNodes.add(gh.say("ada/db", 1, ada, "@clankrepo split @eve 100%").node_id);
+  await newBot().tick();
+  assert.match(gh.replies("ada/db").at(-1)!, /edited/);
+  assert.deepEqual(log, []);
+  gh.say("ada/db", 1, ada, "@clankrepo split @BOB 25%");
+  await newBot().tick();
+  assert.deepEqual(log, [["split", [{ id: 777, login: "bob", percent: 25 }]]]);
+  assert.match(gh.replies("ada/db").at(-1)!, /pump\.fun[^]*bob\]\(https:\/\/github\.com\/bob\): 25%[^]*You: 75%/);
+});
+test("sharing needs a coin on Solana that this account launched", async () => {
+  const asks = async (t = "@clankrepo split @bob 5%") => { gh.say("ada/db", 1, ada, t); await newBot().tick(); return gh.replies("ada/db").at(-1)!; };
+  gh.people = [bob];
+  assert.match(await asks(), /doesn't have a coin/);
+  const none = purse(null);
+  launched.set(1, "0xT");
+  assert.match(await asks(), /only works for coins on pump\.fun.*on Clanker/);
+  funds = [];
+  const other = purse(502); // the repo changed hands after its launch
+  assert.match(await asks(), /Only the GitHub account that launched/);
+  assert.match(await asks("@clankrepo bounty 0.1 SOL"), /Only the GitHub account that launched/);
+  assert.deepEqual([none.log, other.log, other.open], [[], [], []]);
+});
+test("a bounty is set aside, and goes to the author of the merged pull request", async () => {
+  const { log, open } = purse(), node = gh.open("ada/db", 7, ada, "Broken").node_id;
+  gh.issues.set(node, { state: "OPEN", repoId: 1, closer: undefined });
+  const say = async (t: string) => { gh.say("ada/db", 7, ada, t); await newBot().tick(); return gh.replies("ada/db", 7).at(-1)!; };
+  assert.match(await say("@clankrepo bounty 0.001 SOL"), /at least 0\.01 SOL/);
+  assert.match(await say("@clankrepo bounty 5 SOL"), /has 1 SOL of your own fees/);
+  gh.failReplies = 1;
+  gh.say("ada/db", 7, ada, "@clankrepo bounty 0.5 SOL");
+  await newBot().tick(); await newBot().tick();
+  assert.match(gh.replies("ada/db", 7).at(-1)!, /^\*\*0\.5 SOL bounty/, "a lost reply is sent again, without a second bounty");
+  assert.match(await say("@clankrepo bounty 0.2 SOL"), /already has a bounty of 0\.5 SOL/);
+  const pr = (over: object) => ({ number: 9, merged: true, repository: { databaseId: 1 }, author: { login: "bob", databaseId: 777 }, ...over });
+  // closed by hand, by an unmerged or foreign pull request, or reopened: nobody is paid
+  for (const [state, closer] of [["CLOSED", null], ["CLOSED", pr({ merged: false })], ["CLOSED", pr({ repository: { databaseId: 2 } })], ["OPEN", pr({})]] as const) {
+    gh.issues.set(node, { state, repoId: 1, closer });
+    await newBot().tick();
+  }
+  assert.deepEqual(log, []);
+  // a commit from the pull request closed it; the reply fails once
+  gh.issues.set(node, { state: "CLOSED", repoId: 1, closer: { associatedPullRequests: { nodes: [pr({})] } } });
+  gh.failReplies = 1;
+  await newBot().tick(); await newBot().tick(); await newBot().tick();
+  assert.deepEqual(log, [["award", 7, { id: 777, login: "bob", pr: 9 }]], "paid once");
+  assert.equal(gh.replies("ada/db", 7).filter((r) => /goes to @bob/.test(r)).length, 1);
+  assert.deepEqual(open, []);
+});
+test("bounties go back when there's no other person to pay, and can be cancelled", async () => {
+  const { log, open } = purse();
+  for (const [n, author] of [[7, { login: "ada", databaseId: 501 }], [8, { login: "robot" }], [9, null]] as const) {
+    const node = gh.open("ada/db", n, ada, "@clankrepo bounty 0.1 SOL").node_id;
+    gh.issues.set(node, { state: "OPEN", repoId: 1, closer: undefined });
+    await newBot().tick();
+    gh.issues.set(node, { state: "CLOSED", repoId: 1, closer: { number: 3, merged: true, repository: { databaseId: 1 }, author } });
+    await newBot().tick();
+    assert.match(gh.replies("ada/db", n).at(-1)!, /went back to the repo's owner/);
+  }
+  assert.deepEqual(log.map((x: any) => x[2]), [null, null, null]);
+  const node = gh.open("ada/db", 10, ada, "@clankrepo bounty 0.1 SOL").node_id;
+  gh.issues.set(node, { state: "OPEN", repoId: 1, closer: undefined });
+  await newBot().tick();
+  gh.issues.set(node, null); // hidden for a while
+  await newBot().tick();
+  gh.issues.set(node, { state: "OPEN", repoId: 1, closer: undefined });
+  await newBot().tick();
+  assert.deepEqual(log.slice(3), [["lost", 10, true], ["lost", 10, false]]);
+  gh.say("ada/db", 10, eve, "@clankrepo bounty cancel");
+  await newBot().tick();
+  assert.equal(open.length, 1);
+  gh.say("ada/db", 10, ada, "@clankrepo bounty cancel");
+  await newBot().tick();
+  assert.match(gh.replies("ada/db", 10).at(-1)!, /cancelled\. 0\.1 SOL is back/);
+});
+test("with two Solana coins, a bounty asks which one pays", async () => {
+  const a = purse(), b = purse(501, "stonkfun");
+  gh.open("ada/db", 7, ada, "@clankrepo bounty 0.5 SOL");
+  await newBot().tick();
+  assert.match(gh.replies("ada/db", 7)[0]!, /Say which one pays: `@clankrepo bounty 0\.5 SOL on pump`/);
+  gh.say("ada/db", 7, ada, "@clankrepo bounty 0.5 SOL on stonkfun");
+  await newBot().tick();
+  assert.deepEqual([a.open.length, b.open.length], [0, 1]);
+});
+test("anyone can ask for stats, but not too often", async () => {
+  const store = new FileStore(stateFile), coin = (over: object) => ({ pad: "pumpfun", repoId: "1", symbol: "FASTDB", fees: "0", uncollected: "250000000", cap: 30, market: { price: 0.00000412, usd: 4120, change24h: 12.34, volume24h: 900 }, ...over });
+  const bot = new Bot(new GitHub(gh.url, "bot-token"), chain, store, logos(), { handle: B, site: "http://site", avatars: "http://avatars", coins: async () => [coin({}), coin({ pad: "bankr", hidden: true }), coin({ repoId: "2" })] as any });
+  gh.say("ada/db", 1, eve, "@clankrepo stats");
+  gh.say("ada/db", 1, eve, "@clankrepo stats");
+  await bot.tick();
+  assert.equal(gh.replies("ada/db").length, 1);
+  assert.match(gh.replies("ada/db")[0]!, /\$FASTDB on pump\.fun\]\(http:\/\/site\/#\/coin\/1\/pumpfun\) \| \$0\.00000412 \| \$4\.1K \| \+12\.3% \| \$900 \| 0\.25 SOL \|$/);
 });
 test("the attached picture is copied and becomes the logo", async () => {
   gh.addRepo(ada, "db", 1); gh.assets.set(ASSET, png(64, 64));

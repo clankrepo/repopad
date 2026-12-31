@@ -2,7 +2,7 @@
 // straight from the pool). GitHub is only asked by `refresh`, on the bot's schedule, so visitors can't use up its limit.
 import { savedAbout, type About } from "./about.ts";
 import type { Coin } from "./chain.ts";
-import { GitHubError, type GitHub } from "./github.ts";
+import { GitHubError, type GitHub, type News } from "./github.ts";
 import type { Logos } from "./logo.ts";
 import { PADS, type PadId } from "./pads.ts";
 import { brief } from "./log.ts";
@@ -15,8 +15,8 @@ export type RepoFacts = {
   fullName?: string; description?: string; language?: string; stars?: number; pushedAt?: string;
   /** Commits a week, oldest first. */
   weeks?: number[];
-};
-export type Market = { usd: number | null; change24h: number | null; volume24h: number | null };
+} & Partial<News>;
+export type Market = { price?: number | null; /** For price history. */ pool?: string; usd: number | null; change24h: number | null; volume24h: number | null };
 export type FeedItem = Coin & { facts: RepoFacts | null; market: Market | null; logo: boolean;
   /** Left out of the home page. Its own page still works. */
   hidden?: boolean;
@@ -24,8 +24,12 @@ export type FeedItem = Coin & { facts: RepoFacts | null; market: Market | null; 
   own?: About };
 
 const STALE = 30 * 60_000;
-const PER_RUN = 40; // two GitHub calls each
+const PER_RUN = 25; // three GitHub calls each
 const num = (x: unknown) => (typeof x === "number" && Number.isFinite(x) ? x : null);
+
+/** What each coin has earned so far, as far as we've seen: the most it had to collect, added up between collections. */
+type Earned = Record<string, { last: string; total: string }>;
+const nameOf = (c: Pick<Coin, "pad" | "repoId">) => `${c.pad}:${c.repoId}`;
 
 export class Feed {
   private chain: { coins(): Promise<Coin[]> };
@@ -48,10 +52,29 @@ export class Feed {
   /** What the repo says about itself, once it has been looked at. */
   about = async (repoId: string) => { const f = (await this.saved())[repoId]; return f && !f.gone ? f.description ?? "" : null; };
 
+  private earnings = async (): Promise<Earned> => JSON.parse((await this.store.read("earned")) ?? "{}");
+  async earned(c: Coin): Promise<string> {
+    const e = (await this.earnings())[nameOf(c)], now = BigInt(c.uncollected ?? c.fees), last = BigInt(e?.last ?? 0);
+    return String(BigInt(e?.total ?? 0) + (now > last ? now - last : 0n));
+  }
+  private async countEarnings(coins: Coin[]) {
+    const all = await this.earnings();
+    let changed = false;
+    for (const c of coins) {
+      const last = c.uncollected ?? c.fees, e = all[nameOf(c)];
+      if (e ? e.last === last : last === "0") continue;
+      const more = BigInt(last) - BigInt(e?.last ?? 0);
+      all[nameOf(c)] = { last, total: String(BigInt(e?.total ?? 0) + (more > 0n ? more : 0n)) };
+      changed = true;
+    }
+    if (changed) await this.store.write("earned", JSON.stringify(all));
+  }
+
   /** Updates the repos looked at longest ago. */
   async refresh(deadline = Infinity, now = Date.now()) {
     const coins = await this.chain.coins();
     if (!coins.length) return;
+    await this.countEarnings(coins);
     const facts = await this.saved();
     const due = coins
       .filter((c) => now - (facts[c.repoId]?.at ?? 0) > STALE)
@@ -63,11 +86,13 @@ export class Feed {
       try {
         const r = await this.gh.repoById(Number(c.repoId));
         const weeks = await this.gh.weeklyCommits(r.full_name);
+        const news = r.private ? null : await this.gh.news(r.full_name).catch(() => null);
         facts[c.repoId] = r.private ? { at: now, gone: true } : {
           at: now, fullName: r.full_name, description: (r.description ?? "").slice(0, 200), language: r.language ?? undefined,
           stars: r.stargazers_count, pushedAt: r.pushed_at,
           // GitHub answers "still counting" the first time: keep the old numbers, and try again next run
           weeks: weeks ?? facts[c.repoId]?.weeks,
+          commits: (news ?? facts[c.repoId])?.commits, releases: (news ?? facts[c.repoId])?.releases,
         };
         if (!weeks && !r.private) facts[c.repoId]!.at = now - STALE + 60_000;
       } catch (e) {
@@ -77,6 +102,12 @@ export class Feed {
     }
     await this.store.write("repos", JSON.stringify(facts));
     this.cache = null;
+  }
+
+  /** Commits and releases for one coin's page. */
+  async news(repoId: string): Promise<News> {
+    const f = (await this.saved())[repoId];
+    return { commits: f?.commits ?? [], releases: f?.releases ?? [] };
   }
 
   /** Kept for 15 seconds. */
@@ -92,7 +123,8 @@ export class Feed {
   private async build(): Promise<FeedItem[]> {
     const [coins, facts, logos, about] = await Promise.all([this.chain.coins(), this.saved(), this.logos.ids(), savedAbout(this.store)]);
     const markets = await this.markets(coins.slice(0, 300));
-    return coins.map((c) => ({ ...c, facts: facts[c.repoId] ?? null, market: markets.get(c.token.toLowerCase()) ?? null, logo: logos.has(c.repoId), ...(this.hidden.has(c.repoId) || this.hidden.has(`${c.pad}:${c.repoId}`) ? { hidden: true } : {}), ...(about[c.repoId] ? { own: about[c.repoId] } : {}) }));
+    const brief = (id: string) => { if (!facts[id]) return null; const { commits: _, releases: _r, ...f } = facts[id]; return f; };
+    return coins.map(({ due: _, ...c }) => ({ ...c, facts: brief(c.repoId), market: markets.get(c.token.toLowerCase()) ?? null, logo: logos.has(c.repoId), ...(this.hidden.has(c.repoId) || this.hidden.has(`${c.pad}:${c.repoId}`) ? { hidden: true } : {}), ...(about[c.repoId] ? { own: about[c.repoId] } : {}) }));
   }
 
   /** The feed still works without prices, so a DexScreener problem is never an error for visitors. */
@@ -111,7 +143,7 @@ export class Feed {
           const k = String(p?.baseToken?.address).toLowerCase();
           const depth = num(p?.liquidity?.usd) ?? 0;
           if ((out.get(k)?.depth ?? -1) >= depth) continue;
-          out.set(k, { usd: num(p.marketCap) ?? num(p.fdv), change24h: num(p.priceChange?.h24), volume24h: num(p.volume?.h24), depth });
+          out.set(k, { price: num(Number(p.priceUsd ?? NaN)), pool: typeof p.pairAddress === "string" ? p.pairAddress : undefined, usd: num(p.marketCap) ?? num(p.fdv), change24h: num(p.priceChange?.h24), volume24h: num(p.volume?.h24), depth });
         }
       } catch {}
     }));
