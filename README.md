@@ -21,7 +21,7 @@ After launching, on the same repo:
 
 No wallet is needed to launch. Fees wait on-chain under the owner's GitHub account until they sign in and add an address.
 
-Repopad was called ClankRepo until 2027. The contracts, the site's address and the on-chain notes keep that name.
+Repopad was first called ClankRepo. The contracts, the site's address and the on-chain notes keep that name.
 
 **Status:** live on Base at https://www.clankrepo.xyz since 2026-12-28. Pons went
 live on 2026-12-30. StonkFun went live on 2026-12-30

@@ -35,7 +35,7 @@ test("reads which launchpad to use, and asks when it isn't clear", () => {
     assert.deepEqual(p(`@repopad launch ${s}`), { ...pons, pad: "stonkfun" }, s);
   }
   for (const s of ["FASTDB on pump", "on pump.fun FASTDB", "$FASTDB on PumpFun!", "FASTDB on pump fun"]) assert.deepEqual(p(`@repopad launch ${s}`), { ...pons, pad: "pumpfun" }, s);
-  for (const s of ["FASTDB on repopad", "on Repopad.xyz FASTDB", "$FASTDB on CLANKREPO!"]) assert.deepEqual(p(`@repopad launch ${s}`), { ...pons, pad: "repopad" }, s);
+  for (const s of ["FASTDB on repopad", "on Repopad.xyz FASTDB", "$FASTDB on REPOPAD!"]) assert.deepEqual(p(`@repopad launch ${s}`), { ...pons, pad: "repopad" }, s);
   for (const s of ["FASTDB on bankr", "on Bankr.bot FASTDB", "$FASTDB on BANKR!"]) assert.deepEqual(p(`@repopad launch ${s}`), { ...pons, pad: "bankr" }, s);
   assert.deepEqual(p('@repopad launch FASTDB "Fast DB" on pons'), { ...pons, name: "Fast DB" });
   assert.deepEqual(p("@repopad launch FASTDB Fast DB on clanker"), { ...pons, pad: "clanker", name: "Fast DB" });
