@@ -19,8 +19,6 @@ export const TOKEN = key("TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA");
 export const TOKEN_2022 = key("TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb");
 const ATA = key("ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL");
 const SYSTEM = SystemProgram.programId;
-/** What an account that holds wrapped SOL keeps back. */
-const TOKEN_ACCOUNT = 2_039_280;
 const SUPPLY = 10 ** 15;
 
 const pda = (program: PublicKey, ...seeds: (string | Uint8Array)[]) => PublicKey.findProgramAddressSync(seeds.map((s) => Buffer.from(s as string)), program)[0];
@@ -94,10 +92,10 @@ export const claimPool = (i: { vault: PublicKey; mint: PublicKey; nft: PublicKey
     at(i.mint), at(SOL), at(nftAccountOf(i.nft)), at(i.vault, false, true), at(TOKEN_2022), at(TOKEN), at(DAMM_EVENTS), at(DAMM),
   ]);
 };
-/** Turns the vault's wrapped SOL into plain SOL, and gives `payer` back what the account cost. */
-export const unwrap = (i: { payer: PublicKey; vault: PublicKey }) => [
+/** Turns the vault's wrapped SOL into plain SOL, and gives `payer` back the `deposit` it cost. */
+export const unwrap = (i: { payer: PublicKey; vault: PublicKey; deposit: number }) => [
   does(TOKEN, "09", [at(ataOf(i.vault), true), at(i.vault, true), at(i.vault, false, true)]),
-  SystemProgram.transfer({ fromPubkey: i.vault, toPubkey: i.payer, lamports: TOKEN_ACCOUNT }),
+  SystemProgram.transfer({ fromPubkey: i.vault, toPubkey: i.payer, lamports: i.deposit }),
 ];
 
 const read = (b: Buffer, o: number, bytes: number) => BigInt(`0x${Buffer.from(b.subarray(o, o + bytes)).reverse().toString("hex")}`);
@@ -137,7 +135,7 @@ export class OwnPad extends SolanaPad {
     return {
       cap, owed: onCurve + inPool,
       bring: () => prepare(w),
-      sign: () => [onCurve ? claimCurve({ ...w, config: key(config!) }) : claimPool({ ...w, nft: key(position!) }), ...unwrap(w)],
+      sign: (deposit) => [onCurve ? claimCurve({ ...w, config: key(config!) }) : claimPool({ ...w, nft: key(position!) }), ...unwrap({ ...w, deposit })],
       ...(moved && !position ? { missing: () => this.find(w) } : {}),
     };
   };

@@ -41,8 +41,8 @@ export type Earned = {
   cap: number;
   /** Fees the launchpad still holds that can be brought into the vault at any time, and how. */
   owed: bigint; bring: () => TransactionInstruction[];
-  /** The part of bringing them that only the vault may do. Runs after `bring`. */
-  sign?: () => TransactionInstruction[];
+  /** The part of bringing them that only the vault may do. Runs after `bring`. `deposit` is what a token account costs now. */
+  sign?: (deposit: number) => TransactionInstruction[];
   /** Looks up what a coin's notes still miss. */
   missing?: () => Promise<Notes | null>;
 };
@@ -198,7 +198,7 @@ export abstract class SolanaPad implements Pad {
   }
   /** Brings what the launchpad holds into the vault. If this stops halfway, the fees are still where they were. */
   private async gather(c: Live): Promise<number> {
-    const signed = c.sign?.() ?? [];
+    const signed = c.sign?.(await this.rpc.getMinimumBalanceForRentExemption(165)) ?? [];
     if (!signed.length) return this.send(c.bring(), [], 400_000);
     if (c.timeLock) throw new Error("this vault has a wait, so it can't fetch its fees");
     // tried out first, because each withdrawal that is started but can't finish costs a deposit

@@ -60,6 +60,7 @@ export async function solanaFork(squadsConfig: PublicKey) {
       value: [...new Set(sent.flatMap((x) => x.tx.message.staticAccountKeys.map(String)))].map((pubkey) => ({ pubkey: new PublicKey(pubkey), account: get(new PublicKey(pubkey))! }))
         .filter(({ account: a }) => a?.owner.equals(programId) && a.data.length >= 165 && a.data.subarray(32, 64).equals(owner.toBuffer())),
     }),
+    getMinimumBalanceForRentExemption: async (size: number) => Number(svm.minimumBalanceForRentExemption(BigInt(size))),
     getBalance: async (k: PublicKey) => get(k)?.lamports ?? 0,
     getLatestBlockhash: async () => ({ blockhash: svm.latestBlockhash(), lastValidBlockHeight: 1e9 }),
     getBlockHeight: async () => 1,
