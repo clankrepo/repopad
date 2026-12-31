@@ -18,7 +18,7 @@ Repopad is a launchpad on Solana for open source projects. If you own a public r
 The bot checks on GitHub that you own the repo, launches the coin and replies with a link, usually within two minutes. We
 pay for the launch. Your trading fees wait under your GitHub account until you sign in and collect them.
 
-| | |
+| Term | Every coin on Repopad |
 |---|---|
 | **Trading fee** | 1.25% on every trade, for the life of the coin |
 | **Your share** | 0.9% of every trade |
