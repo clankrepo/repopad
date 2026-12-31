@@ -72,10 +72,10 @@ input::placeholder{color:var(--soft)}
 .address{font:400 14px/1.4 Mono,monospace;color:var(--soft);overflow-wrap:anywhere}
 
 .chart{margin:0 0 48px}.chart figcaption{color:var(--soft);margin-bottom:12px}.chart figcaption b{color:var(--ink);font-size:18px}
-.plot{position:relative;height:clamp(180px,24vw,280px)}.plot svg{position:absolute;inset:0;width:100%;height:100%}
+.plot{position:relative;margin-top:34px;height:clamp(180px,24vw,280px)}.plot svg{position:absolute;inset:0;width:100%;height:100%}
 .plot .fill{fill:var(--hue);fill-opacity:.16}.plot .edge{fill:none;stroke:var(--hue);stroke-width:2;stroke-linejoin:round;vector-effect:non-scaling-stroke}
 .plot>span{position:absolute;font-size:13px}.plot .hi,.plot .lo{right:0;background:var(--bg);color:var(--soft);padding:0 6px;border-radius:4px;font-variant-numeric:tabular-nums}.plot .hi{top:0}.plot .lo{bottom:4px}
-.tag{left:var(--x);top:0;bottom:0;border-left:1px dashed var(--ink)}.tag b{display:block;max-width:16ch;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;background:var(--ink);color:var(--bg);font-weight:650;border-radius:0 6px 6px 0;padding:2px 8px}
+.tag{left:var(--x);top:-26px;bottom:0;border-left:1px dashed var(--ink)}.tag b{display:block;max-width:16ch;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;background:var(--ink);color:var(--bg);font-weight:650;border-radius:0 6px 6px 0;padding:2px 8px}
 .tag.left b{position:absolute;right:0;border-radius:6px 0 0 6px}
 .ticks{position:relative;height:18px;margin-top:6px}.ticks i{position:absolute;left:var(--x);width:3px;height:14px;margin-left:-1px;border-radius:2px;background:var(--hue)}.ticks i:hover{background:var(--ink)}
 .pair{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:12px 48px;margin-bottom:44px}

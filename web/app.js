@@ -222,15 +222,16 @@ function drawCoin() {
       fact("Value", value(c)), fact("Launched on", padOf(c).name), d && fact("24 hours", d.text, d.tone),
       c.market?.volume24h != null && fact("Traded in 24 hours", `$${short.format(c.market.volume24h)}`),
       f?.weeks && fact("Commits in 4 weeks", String(month(c))), f?.pushedAt && fact("Last push", ago(Date.parse(f.pushedAt))),
-      f?.stars != null && fact("Stars", short.format(f.stars)), !cfg.preview && fact(c.uncollected && c.uncollected !== c.fees ? "Uncollected fees" : "Owner's uncollected fees", units(c.uncollected ?? c.fees, padOf(c)))),
-    chart(c, more), people(c), repoNews(c, more),
+      f?.stars != null && fact("Stars", short.format(f.stars)), !cfg.preview && fact(c.uncollected && c.uncollected !== c.fees ? "Uncollected fees" : "Owner's uncollected fees", units(c.uncollected ?? c.fees, padOf(c))),
+      more?.earned && fact("Fees earned so far", units(more.earned, padOf(c)))),
     el("div", { class: "actions" }, tradeLink(c, cfg.preview ? "Trading opens soon" : `Trade on ${padOf(c).name}`),
       !cfg.preview && !f?.gone && el("a", { class: "button quiet-button", href: `https://github.com/${repoOf(c)}`, target: "_blank", rel: "noopener" }, "See the repo"),
       ...[["website", "Website"], ["x", "X"], ["telegram", "Telegram"]].map(([k, label]) => /^https:\/\//.test(c.own?.[k] ?? "") && el("a", { class: "button quiet-button", href: c.own[k], target: "_blank", rel: "noopener noreferrer nofollow ugc" }, label)),
       !cfg.preview && copier("Copy address", c.token),
       !cfg.preview && copier("Copy README badge", `[![$${c.symbol} on ClankRepo](${location.origin}/badge/${c.repoId}/${c.pad}.svg)](${location.origin}/#/coin/${c.repoId}/${c.pad})`),
       !cfg.preview && el("a", { class: "address", href: `${padOf(c).explorer}/token/${c.token}`, target: "_blank", rel: "noopener" }, c.token),
-      cfg.preview && el("p", { class: "soft" }, "This is a made-up example, not a real repo or coin."))].filter(Boolean));
+      cfg.preview && el("p", { class: "soft" }, "This is a made-up example, not a real repo or coin.")),
+    chart(c, more), people(c), repoNews(c, more)].filter(Boolean));
 }
 
 // ------------------------------------------------------------------ collecting

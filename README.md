@@ -10,6 +10,12 @@ A repo owner posts one GitHub comment, and the bot launches the repo's coin on C
     @ClankRepo launch PXLINT Pixel Lint on stonkfun
     @ClankRepo launch PXLINT Pixel Lint on pump
 
+After launching, on the same repo:
+
+    @ClankRepo split @ann 20% @ben 10%    # share new fees with people (StonkFun and pump.fun coins)
+    @ClankRepo bounty 0.5 SOL             # on an issue: pay whoever fixes it (StonkFun and pump.fun coins)
+    @ClankRepo stats                      # anyone can ask for the price, market cap and fees
+
 No wallet is needed to launch. Fees wait on-chain under the owner's GitHub account until they sign in and add an address.
 
 **Status:** live on Base at https://www.clankrepo.xyz since 2026-12-28. Pons went
@@ -62,6 +68,12 @@ Coins still launch only on local forks, the bot acts in one repo, and its replie
 - On Bankr a trade costs 2%. Bankr keeps 30% of that, and the rest goes 90% to the repo owner, 10% to the treasury. Buys start at 40% and fall to 2% in 30 seconds, and no wallet can hold more than 2% of the supply for the first 24 hours.
 - On StonkFun a trade costs 1.25%, and StonkFun passes 0.5% of the trade on to the coin's creator: 90% repo owner, 10% treasury.
 - On pump.fun a trade costs 1.25% at launch, and 0.3% of the trade goes to the coin's creator. After a coin moves to PumpSwap the creator's part is 0.05% to 0.95%, by market value. It goes 90% to the repo owner, 10% to the treasury. pump.fun sets these rates.
+- **Shares:** whole percentages of the owner's 90%, for up to 10 people, from fees earned after the command. `split off` stops it.
+  Shares belong to GitHub account ids, so a renamed account keeps its money. Only the account that launched the coin can set them.
+- **Bounties** are set aside at once from fees the owner could collect, at least 0.01 SOL. The author of the merged pull request that closed the
+  issue gets it, so anyone who can merge decides who is paid. It goes back to the owner if the author is the owner, a bot or a deleted
+  account, or if the issue can't be seen for 7 days. The owner can take it back with `bounty cancel` until it's won.
+- `stats` answers once every 10 minutes per repo. README badges are at `/badge/<repo id>/<launchpad>.svg`.
 - Each network has its own payout address, because a smart wallet on one may not exist on the other.
 - Fees belong to the account that owned the repo at launch, even if the repo is transferred later.
 
@@ -108,11 +120,11 @@ There is no contract of ours on Solana, so this part leans on the server more th
 - Collecting sends the SOL at once. The admin can give a vault a wait in Squads (`multisigSetTimeLock`); the bot then sends each
   withdrawal when it's over. `node scripts/solana-admin.ts` lists those, and the admin can cancel one.
 - The first payout address works at once. A new one starts after 3 days.
-- Which GitHub account owns a coin, and its payout address, are kept in Redis. Each launch also writes the repo and account
+- Which GitHub account owns a coin, and its payout address, are kept in Redis, and so is the book of shares and bounties (`server/book.ts`). Losing it would turn unpaid shares and bounties back into the owner's fees. Each launch also writes the repo and account
   ids on Solana, so ownership can be rebuilt.
 - **The bot key can withdraw to any address, at once**, so a stolen one can empty every Solana vault before anyone can act.
   The admin key can replace the bot or add a wait. The Telegram alerts don't cover Solana yet.
-- The daily limit, one coin per repo, and the 90/10 split are the server's rules here, not a contract's.
+- The daily limit, one coin per repo, the 90/10 split, shares and bounties are the server's rules here, not a contract's.
 
 ## Telegram alerts
 

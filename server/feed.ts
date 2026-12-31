@@ -29,6 +29,10 @@ const num = (x: unknown) => (typeof x === "number" && Number.isFinite(x) ? x : n
 
 /** What each coin has earned so far, as far as we've seen: the most it had to collect, added up between collections. */
 type Earned = Record<string, { last: string; total: string }>;
+/** What owners had collected before this was counted (2026-12-31), read from the chains. */
+const BEFORE: Record<string, bigint> = {
+  "pons:1515626639": 123294256062308291n, "bankr:1515626639": 1728896400000000n, "stonkfun:1515626639": 446358713n, "pumpfun:1515626639": 31680193n, "clanker:384599242": 11857655066052937n,
+};
 const nameOf = (c: Pick<Coin, "pad" | "repoId">) => `${c.pad}:${c.repoId}`;
 
 export class Feed {
@@ -55,7 +59,7 @@ export class Feed {
   private earnings = async (): Promise<Earned> => JSON.parse((await this.store.read("earned")) ?? "{}");
   async earned(c: Coin): Promise<string> {
     const e = (await this.earnings())[nameOf(c)], now = BigInt(c.uncollected ?? c.fees), last = BigInt(e?.last ?? 0);
-    return String(BigInt(e?.total ?? 0) + (now > last ? now - last : 0n));
+    return String(BigInt(e?.total ?? BEFORE[nameOf(c)] ?? 0) + (now > last ? now - last : 0n));
   }
   private async countEarnings(coins: Coin[]) {
     const all = await this.earnings();
@@ -64,7 +68,7 @@ export class Feed {
       const last = c.uncollected ?? c.fees, e = all[nameOf(c)];
       if (e ? e.last === last : last === "0") continue;
       const more = BigInt(last) - BigInt(e?.last ?? 0);
-      all[nameOf(c)] = { last, total: String(BigInt(e?.total ?? 0) + (more > 0n ? more : 0n)) };
+      all[nameOf(c)] = { last, total: String(BigInt(e?.total ?? BEFORE[nameOf(c)] ?? 0) + (more > 0n ? more : 0n)) };
       changed = true;
     }
     if (changed) await this.store.write("earned", JSON.stringify(all));
