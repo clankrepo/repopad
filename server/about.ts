@@ -1,5 +1,6 @@
 // What an owner may add under the launch command: a description and links. They are written by strangers and can't be
 // checked, so each is held to one strict shape.
+import type { PadId } from "./pads.ts";
 import type { Store } from "./store.ts";
 
 export type About = { description?: string; website?: string; x?: string; telegram?: string };
@@ -48,11 +49,12 @@ export function readAbout(lines: string[]): About | string {
   return out;
 }
 
-/** Kept by repo id. Written by the bot only, one run at a time. */
+/** Kept by "launchpad:repo id", because a repo can have a coin on more than one. Older coins are kept by repo id alone.
+ *  Written by the bot only, one run at a time. */
 export const savedAbout = async (store: Store): Promise<Record<string, About>> => JSON.parse((await store.read("about")) ?? "{}");
-export async function saveAbout(store: Store, repoId: number, about: About) {
+export const aboutOf = (all: Record<string, About>, pad: PadId, repoId: string) => all[`${pad}:${repoId}`] ?? all[repoId];
+export async function saveAbout(store: Store, pad: PadId, repoId: number, about: About) {
   const all = await savedAbout(store);
-  if (!Object.keys(about).length && !all[repoId]) return;
-  all[repoId] = about; // also clears what a failed attempt left
+  all[`${pad}:${repoId}`] = about; // even when empty: it clears what a failed attempt left, and marks a coin with its own details page
   await store.write("about", JSON.stringify(all));
 }

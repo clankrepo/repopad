@@ -53,8 +53,12 @@ export class Launchpads<C extends One = Pad> {
     this.all.flatMap((c) => (c.fund && (repoId === undefined || !this.isAside(c.id, repoId)) ? [{ id: c.id, fund: c.fund }] : []));
 
   /** Details of a coin whose launch has started, before any page lists it. */
-  async planned(repoId: string) {
-    for (const c of this.all) { const p = await c.planned?.(repoId); if (p) return p; }
+  async planned(repoId: string, pad?: PadId) {
+    for (const c of this.all) {
+      if (pad && c.id !== pad) continue;
+      const p = await c.planned?.(repoId);
+      if (p) return p;
+    }
     return null;
   }
 

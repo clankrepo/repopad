@@ -45,7 +45,7 @@ test("launch, trade and collect on Bankr, where the first wallet works at once",
   assert.ok(coin.cap > 0.3 && coin.cap < 50, `start value ${coin.cap}`);
   assert.ok(s.gh.replies("demo-kit/lens")[0]!.includes(`https://bankr.bot/launches/${coin.token}`));
   const uri = await s.pub.readContract({ address: coin.token as `0x${string}`, abi: [{ type: "function", name: "tokenURI", stateMutability: "view", inputs: [], outputs: [{ type: "string" }] }], functionName: "tokenURI" });
-  assert.equal(uri, `${s.site}/meta/91`);
+  assert.equal(uri, `${s.site}/meta/91/bankr`);
   assert.equal(((await (await fetch(uri)).json()) as any).external_url, "https://lens.dev/");
 
   await s.skip(60); // past the opening fee

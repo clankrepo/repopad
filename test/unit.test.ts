@@ -484,15 +484,15 @@ test("details reach the launch, and a failed launch's don't stay", async () => {
   gh.say("ada/db", 1, ada, "@repopad launch FASTDB on pons\ndescription: Quick\nx: @fast");
   failing = 9;
   await newBot().tick();
-  assert.deepEqual(await saved(), { 1: { description: "Quick", x: "https://x.com/fast" } });
+  assert.deepEqual(await saved(), { "pons:1": { description: "Quick", x: "https://x.com/fast" } });
   failing = 0;
   await newBot().tick();
   assert.equal(calls[0]!.description, "Quick. The coin of github.com/ada/db, launched by the repo's owner. https://x.com/fast");
   gh.addRepo(ada, "two", 2);
-  await (await import("../server/about.ts")).saveAbout(new FileStore(stateFile), 2, { x: "https://x.com/old" });
+  await (await import("../server/about.ts")).saveAbout(new FileStore(stateFile), "clanker", 2, { x: "https://x.com/old" });
   gh.say("ada/two", 1, ada, "@repopad launch TWO");
   await newBot().tick();
-  assert.deepEqual((await saved())[2], {});
+  assert.deepEqual((await saved())["clanker:2"], {});
 });
 test("on pons goes to Pons, with a full logo address, and says so", async () => {
   gh.addRepo(ada, "db", 1); gh.assets.set(ASSET, png(64, 64)); gh.addRepo(ada, "two", 2);

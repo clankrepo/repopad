@@ -1,13 +1,13 @@
 import { createHash, randomBytes } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { savedAbout } from "./about.ts";
+import { aboutOf, savedAbout } from "./about.ts";
 import { drawBadge } from "./badge.ts";
 import type { Coin } from "./chain.ts";
 import type { Feed } from "./feed.ts";
 import { brief } from "./log.ts";
 import type { Launchpads } from "./launchpads.ts";
-import { describe, PADS } from "./pads.ts";
+import { describe, PADS, type PadId } from "./pads.ts";
 import type { Prices } from "./prices.ts";
 import { open, seal } from "./session.ts";
 import type { Logos } from "./logo.ts";
@@ -139,15 +139,20 @@ export function handler(chain: Launchpads, feed: Feed, store: Store, logos: Logo
       return res.end(drawBadge(c, await feed.earned(c)));
     }
 
-    const meta = /^GET \/meta\/(\d{1,15})$/.exec(at);
+    const meta = /^GET \/meta\/(\d{1,15})(?:\/([a-z]{1,12}))?$/.exec(at);
     if (meta) {
-      const these = (await chain.coins(true)).filter((x) => x.repoId === meta[1]);
+      const pad = meta[2] && Object.hasOwn(PADS, meta[2]) ? (meta[2] as PadId) : undefined;
+      if (meta[2] && !pad) throw new Refuse(404, "No coin for this repo.");
+      const all = await savedAbout(store);
+      const every = (await chain.coins(true)).filter((x) => x.repoId === meta[1] && (!pad || x.pad === pad));
+      // the address without a launchpad belongs to coins from before each had its own
+      const older = every.filter((x) => pad || !all[`${x.pad}:${x.repoId}`]), these = older.length ? older : every;
       const aside = these.find((x) => chain.isAside(x.pad, x.repoId));
       // Pons never asks here, so after a mistake is set aside this still answers for the coin that does
-      const c = these.find((x) => x !== aside && x.pad !== "pons") ?? (await chain.planned(meta[1]!)) ?? aside ?? these[0];
+      const c = these.find((x) => x !== aside && x.pad !== "pons") ?? (await chain.planned(meta[1]!, pad)) ?? aside ?? these[0];
       if (!c) throw new Refuse(404, "No coin for this repo.");
-      const [facts, plan, all] = await Promise.all([feed.about(c.repoId), chain.planned(c.repoId), savedAbout(store)]);
-      const own = all[c.repoId] ?? {}, repo = `https://github.com/${c.repo}`;
+      const [facts, plan] = await Promise.all([feed.about(c.repoId), chain.planned(c.repoId, pad)]);
+      const own = (pad ? aboutOf(all, pad, c.repoId) : all[c.repoId] ?? ("pad" in c ? all[`${c.pad}:${c.repoId}`] : undefined)) ?? {}, repo = `https://github.com/${c.repo}`;
       const links = { website: own.website ?? repo, ...(own.x ? { twitter: own.x } : {}), ...(own.telegram ? { telegram: own.telegram } : {}) };
       return json({
         name: c.name, symbol: c.symbol, image: (await logos.ids()).has(c.repoId) ? `${cfg.site}/logo/${c.repoId}` : `${cfg.avatars}/u/${c.accountId}`,
